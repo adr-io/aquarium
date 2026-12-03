@@ -12,14 +12,15 @@ pub fn build_sidebar() -> gtk::Box {
         .vexpand(true)
         .build();
     col.set_widget_name("sidebar");
-    col.set_size_request(240, -1);
+    col.set_size_request(250, -1);
 
     let label = Label::new(Some("Orte"));
     label.add_css_class("sidebar-header");
+    label.set_widget_name("sidebar-header");
     label.set_halign(Align::Start);
-    label.set_margin_start(12);
-    label.set_margin_top(8);
-    label.set_margin_bottom(6);
+    label.set_margin_start(14);
+    label.set_margin_top(6);
+    label.set_margin_bottom(10);
     col.append(&label);
 
     let list = ListBox::new();
@@ -43,12 +44,12 @@ pub fn build_sidebar() -> gtk::Box {
 
         let row_box = GtkBox::builder()
             .orientation(Orientation::Horizontal)
-            .spacing(8)
+            .spacing(10)
             .halign(Align::Fill)
             .hexpand(true)
             .build();
-        row_box.set_margin_start(8);
-        row_box.set_margin_end(8);
+        row_box.set_margin_start(10);
+        row_box.set_margin_end(10);
         row_box.set_margin_top(4);
         row_box.set_margin_bottom(4);
 
