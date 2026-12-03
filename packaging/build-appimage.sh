@@ -81,11 +81,23 @@ chmod +x "linuxdeploy-$TAG.AppImage" linuxdeploy-plugin-gtk.sh
 cd ../..
 
 # 4. Bundling + AppImage bauen
+# Update-Unterstützung (AppImageUpdate):
+#   - Dateiname OHNE Version, damit der Updater in-place aktualisieren kann
+#   - Embedded Update-Info zeigt auf das GitHub-Release (latest) mit .zsync
+#   - Überschreibbar:
+#       UPDINFO_GH="owner|repo" ./packaging/build-appimage.sh     # GitHub-Release
+#       UPDINFO_RAW='zsync|https://host/pfad/x.zsync' ./…       # beliebige URL
+UPDINFO_GH=${UPDINFO_GH:-"adr-io|aquarium"}
+if [ -n "${UPDINFO_RAW:-}" ]; then
+  export LDAI_UPDATE_INFORMATION="$UPDINFO_RAW"
+else
+  export LDAI_UPDATE_INFORMATION="gh-releases-zsync|${UPDINFO_GH}|latest|$APP-$TAG.AppImage.zsync"
+fi
 # LDAI_NO_APPSTREAM: appstreamcli validiert auch Warnungen (z. B. "URL nicht
 # erreichbar") als Fehler. Solange die Repo-URL noch nicht öffentlich ist,
 # überspringen wir die Prüfung – die Metadaten selbst liegen korrekt bei.
 export LDAI_NO_APPSTREAM=1
-export LDAI_OUTPUT="$APP.AppImage"
+export LDAI_OUTPUT="$APP-$TAG.AppImage"
 export VERSION
 packaging/tools/linuxdeploy-$TAG.AppImage \
   --appimage-extract-and-run \
@@ -97,7 +109,7 @@ packaging/tools/linuxdeploy-$TAG.AppImage \
 
 echo ""
 # appimagetool nutzt den über LDAI_OUTPUT gesetzten Namen ggf. nicht zuverlässig:
-if [ -f "$APP.AppImage" ] && [ ! -f "$APP-$VERSION-$TAG.AppImage" ]; then
-  mv "$APP.AppImage" "$APP-$VERSION-$TAG.AppImage"
+if [ -f "$APP.AppImage" ] && [ ! -f "$APP-$TAG.AppImage" ]; then
+  mv "$APP.AppImage" "$APP-$TAG.AppImage"
 fi
-echo "Fertig: $APP-$VERSION-$TAG.AppImage"
+echo "Fertig: $APP-$TAG.AppImage (Versionsinfo $VERSION, Update-Kanal: $LDAI_UPDATE_INFORMATION)"

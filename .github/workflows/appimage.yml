@@ -33,7 +33,11 @@ jobs:
           xvfb-run -a cargo test -- --test-threads=1
 
       - name: AppImage bauen
-        run: chmod +x packaging/build-appimage.sh && ./packaging/build-appimage.sh
+        # Embedded Update-Info auf dieses GitHub-Repo (gh-releases-zsync)
+        run: |
+          OWNER="${GITHUB_REPOSITORY%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          UPDINFO_GH="$OWNER|$REPO" ./packaging/build-appimage.sh
 
       - name: AppImage entpacken-Modus prüfen
         run: |
@@ -42,16 +46,31 @@ jobs:
           ./"$APPIMAGE" --appimage-extract > /dev/null
           test -x squashfs-root/usr/bin/aquarium
 
-      - name: Artefakt hochladen
+      - name: Update-Info verifizieren + versionierte Kopie für Release
+        run: |
+          APPIMAGE="aquarium-x86_64.AppImage"
+          grep -q "gh-releases-zsync" <(strings "$APPIMAGE") \
+            || { echo "Fehler: keine Update-Info eingebettet"; exit 1; }
+          echo "Update-Info eingebettet ✓"
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          cp "$APPIMAGE" "aquarium-$VERSION-x86_64.AppImage"
+          ls -lh *.AppImage *.zsync 2>/dev/null || true
+
+      - name: Artefakt hochladen (AppImage + zsync)
         uses: actions/upload-artifact@v4
         with:
           name: aquarium-AppImage
-          path: aquarium-*.AppImage
+          path: |
+            aquarium-x86_64.AppImage
+            aquarium-x86_64.AppImage.zsync
+            aquarium-*-x86_64.AppImage
 
       - name: An Release anhängen (nur bei Tags)
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          APPIMAGE=$(find . -maxdepth 1 -name "aquarium-*.AppImage" | head -1)
-          gh release upload "${GITHUB_REF_NAME}" "$APPIMAGE" --clobber
+          gh release upload "${GITHUB_REF_NAME}" \
+            "aquarium-x86_64.AppImage" "aquarium-x86_64.AppImage.zsync" \
+            "aquarium-$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-x86_64.AppImage" \
+            --clobber
         env:
           GH_TOKEN: ${{ github.token }}
