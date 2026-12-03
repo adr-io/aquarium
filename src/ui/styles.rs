@@ -37,7 +37,6 @@ sidebar, box#sidebar {
     color: #cfe6f5;
     font-size: 12px;
     padding: 12px 8px;
-    spacing: 6px;
 }
 
 sidebar button, sidebar row, sidebar listbox row {
@@ -47,7 +46,6 @@ sidebar button, sidebar row, sidebar listbox row {
     color: #cfe6f5;
     padding: 9px 14px;
     margin: 3px 6px;
-    text-align: left;
     min-height: 38px;
 }
 
@@ -81,7 +79,6 @@ box#titlebar {
     border-bottom-right-radius: 24px;
     margin-top: 8px;
     padding: 6px 14px;
-    spacing: 10px;
 }
 
 box#titlebar button#winbtn {
@@ -119,12 +116,9 @@ box#titlebar button#winmax:hover {
     color: #ffffff;
 }
 
-/* Specular-Highlight-Kante oben (Apple Liquid Glass) */
-box#titlebar::border {
-    border-top: 2px solid rgba(255, 255, 255, 0.22);
-    border-top-left-radius: 24px;
-    border-top-right-radius: 24px;
-}
+/* Specular-Highlight-Kante oben (Apple Liquid Glass):
+   GTK kennt kein ::border-Pseudoelement – der obere Rand kommt
+   über die Fensterkante (window border) zustande. */
 
 /* Pfadleiste: rund, glasig, kompakt */
 entry#pathbar {
@@ -171,7 +165,6 @@ box#toolbar {
     border-radius: 13px;
     margin: 4px 10px 0 10px;
     padding: 5px 10px;
-    spacing: 8px;
     min-height: 40px;
 }
 
@@ -210,7 +203,6 @@ box#fileview {
     border: none;
     border-radius: 16px;
     margin: 0 10px 10px 10px;
-    spacing: 0;
 }
 
 treeview#fileview_tree, listview#fileview_list {
@@ -287,10 +279,10 @@ box#statusbar, label#statusbar {
 
 /* Allgemeine Buttons (glass) */
 button {
-    background: qlineargradient(
-        x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(255, 255, 255, 0.10),
-        stop:1 rgba(255, 255, 255, 0.03)
+    background: linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0.10),
+        rgba(255, 255, 255, 0.03)
     );
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 10px;
