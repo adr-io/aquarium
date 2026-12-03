@@ -5,9 +5,9 @@ pub fn build_titlebar() -> gtk::Box {
     let bar = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(8)
-        .margin_top(4)
-        .margin_bottom(4)
-        .margin_start(12)
+        .margin_top(2)
+        .margin_bottom(2)
+        .margin_start(8)
         .margin_end(8)
         .halign(gtk::Align::Fill)
         .valign(gtk::Align::Start)
@@ -16,7 +16,7 @@ pub fn build_titlebar() -> gtk::Box {
     bar.set_widget_name("titlebar");
 
     let icon = gtk::Image::from_icon_name("org.kde.dolphin");
-    icon.set_pixel_size(20);
+    icon.set_pixel_size(16);
     let title = gtk::Label::new(Some("aquarium"));
     title.add_css_class("title");
     title.set_halign(gtk::Align::Start);

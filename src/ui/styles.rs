@@ -31,14 +31,14 @@ window {
 menubar {
     background: rgba(255, 255, 255, 0.06);
     border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-    border-top-left-radius: 28px;
-    border-top-right-radius: 28px;
-    font-size: 12px;
+    border-top-left-radius: 26px;
+    border-top-right-radius: 26px;
+    font-size: 11px;
 }
 
 menubar item {
     color: #eef6ff;
-    padding: 5px 12px;
+    padding: 3px 10px;
     border-radius: 10px;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
     transition: all 120ms ease-out;
@@ -70,12 +70,12 @@ popover.menu item:hover {
 sidebar, box#sidebar {
     background: rgba(255, 255, 255, 0.07);
     border: none;
-    border-right: 1px solid rgba(255, 255, 255, 0.18);
-    border-top-left-radius: 28px;
-    border-bottom-left-radius: 28px;
+    border-right: 1px solid rgba(255, 255, 255, 0.14);
+    border-top-left-radius: 26px;
+    border-bottom-left-radius: 26px;
     color: #eef6ff;
     font-size: 12px;
-    padding: 12px 8px;
+    padding: 8px 6px;
 }
 
 /* Adwaita macht List/ScrolledWindow opak – für Glas durchsichtig schalten.
@@ -92,12 +92,12 @@ scrolledwindow.sidebar-scroll, scrolledwindow#fileview_scroll {
 box#sidebar row.place-row {
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 11px;
+    border-radius: 9px;
     color: #eef6ff;
-    padding: 9px 14px;
-    margin: 3px 6px;
-    min-height: 38px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    padding: 4px 10px;
+    margin: 2px 5px;
+    min-height: 28px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 box#sidebar row.place-row:hover {
@@ -115,31 +115,31 @@ box#sidebar row.place-row:selected {
 /* Sidebar-Header */
 sidebar label#sidebar-header {
     color: rgba(238, 246, 255, 0.62);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.6px;
-    margin-top: 4px;
-    margin-bottom: 8px;
+    margin-top: 2px;
+    margin-bottom: 6px;
 }
 
 /* Kopfbereich (Custom Title Bar): durchsichtig */
 box#titlebar {
     background: transparent;
     border-radius: 24px;
-    margin-top: 8px;
-    padding: 6px 14px;
+    margin-top: 4px;
+    padding: 2px 8px;
 }
 
 /* Fenster-Buttons: runde Tropfen */
 box#titlebar button#winbtn {
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.26);
-    border-radius: 17px;
+    border-radius: 9px;
     color: #eef6ff;
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 26px;
+    min-height: 24px;
     font-weight: bold;
-    font-size: 13px;
+    font-size: 11px;
     transition: all 120ms ease-out;
 }
 
@@ -168,15 +168,65 @@ box#titlebar button#winmax:hover {
 }
 
 /* Pfadleiste: Tropfen-Pill, nur Rand + Highlight */
+box#pathbar-row {
+    margin: 4px 8px 4px 8px;
+    spacing: 4px;
+}
+
+box#pathbar-row button.nav-btn {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    border-radius: 8px;
+    color: #eef6ff;
+    min-width: 28px;
+    min-height: 24px;
+    padding: 2px;
+}
+
+box#pathbar-row button.nav-btn:hover {
+    background: rgba(120, 214, 255, 0.24);
+    border-color: rgba(150, 228, 255, 0.55);
+    color: #ffffff;
+}
+
+/* Breadcrumbs (Dolphin/Explorer-Stil) */
+box#pathbar-row box#pathbar-crumbs button.crumb {
+    background: transparent;
+    border: none;
+    border-radius: 7px;
+    color: rgba(238, 246, 255, 0.78);
+    padding: 3px 8px;
+    font-size: 11px;
+    min-height: 22px;
+}
+
+box#pathbar-row box#pathbar-crumbs button.crumb:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+label.crumb-current {
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    min-height: 22px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.60);
+}
+
+label.crumb-sep {
+    color: rgba(238, 246, 255, 0.45);
+    font-size: 11px;
+}
+
 entry#pathbar {
     background: rgba(255, 255, 255, 0.10);
     border: 1px solid rgba(255, 255, 255, 0.30);
-    border-radius: 17px;
+    border-radius: 9px;
     color: #f4faff;
-    padding: 5px 14px;
-    font-size: 12px;
-    margin: 8px 10px 4px 10px;
-    min-height: 32px;
+    padding: 2px 10px;
+    font-size: 11px;
+    min-height: 24px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
 }
 
@@ -202,40 +252,6 @@ box#pathbar-row button.nav-btn:hover {
     color: #ffffff;
 }
 
-/* Toolbar: hauchdünne Glasscheibe */
-box#toolbar {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    border-radius: 20px;
-    margin: 4px 10px 0 10px;
-    padding: 5px 10px;
-    min-height: 40px;
-}
-
-box#toolbar button {
-    background: rgba(255, 255, 255, 0.09);
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    border-radius: 16px;
-    color: #eef6ff;
-    padding: 4px 12px;
-    min-height: 30px;
-    font-size: 11px;
-    font-weight: 500;
-    transition: all 120ms ease-out;
-}
-
-box#toolbar button:hover {
-    background: rgba(120, 214, 255, 0.24);
-    border-color: rgba(150, 228, 255, 0.58);
-    color: #ffffff;
-}
-
-box#toolbar button:active {
-    background: rgba(255, 130, 205, 0.30);
-    border-color: rgba(255, 150, 220, 0.70);
-    color: #ffffff;
-}
-
 /* Dateiansicht: komplett offen, nur Zeilen als Tropfen */
 scrolledwindow#fileview_scroll {
     background: transparent;
@@ -254,7 +270,7 @@ treeview#fileview_tree, listview#fileview_list {
     background: transparent;
     border: none;
     color: #f4faff;
-    font-size: 12px;
+    font-size: 11px;
     padding: 0;
     margin: 0;
 }
@@ -262,9 +278,9 @@ treeview#fileview_tree, listview#fileview_list {
 treeview#fileview_tree row, listview#fileview_list row {
     background: transparent;
     border: none;
-    border-radius: 12px;
-    margin: 2px 5px;
-    padding: 7px 11px;
+    border-radius: 9px;
+    margin: 1px 4px;
+    padding: 3px 9px;
     color: #f4faff;
 }
 

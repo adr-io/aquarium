@@ -22,7 +22,7 @@ pub fn build_sidebar() -> gtk::Box {
         .vexpand(true)
         .build();
     col.set_widget_name("sidebar");
-    col.set_size_request(250, -1);
+    col.set_size_request(190, -1);
 
     let label = Label::new(Some("Orte"));
     label.add_css_class("sidebar-header");
@@ -49,13 +49,13 @@ pub fn build_sidebar() -> gtk::Box {
             .halign(Align::Fill)
             .hexpand(true)
             .build();
-        row_box.set_margin_start(10);
+        row_box.set_margin_start(6);
         row_box.set_margin_end(10);
-        row_box.set_margin_top(4);
-        row_box.set_margin_bottom(4);
+        row_box.set_margin_top(2);
+        row_box.set_margin_bottom(2);
 
         let img = Image::from_icon_name(icon);
-        img.set_pixel_size(18);
+        img.set_pixel_size(16);
         let txt = Label::new(Some(*name));
         txt.add_css_class("place-label");
         txt.set_halign(Align::Start);
@@ -100,7 +100,7 @@ mod tests {
         assert_eq!(sidebar.widget_name().as_str(), "sidebar");
         assert_eq!(sidebar.orientation(), Orientation::Vertical);
         let (width, _) = sidebar.size_request();
-        assert_eq!(width, 250);
+        assert_eq!(width, 190);
     }
 
     #[gtk::test]

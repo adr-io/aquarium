@@ -1,121 +1,182 @@
 use gtk4 as gtk;
 use gtk::prelude::*;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-pub fn build_pathbar() -> gtk::Box {
-    let bar = gtk::Box::builder()
+/// Kompakte Pfadleiste im Explorer-/Dolphin-Stil:
+/// [Zurück] [Vorwärts] [Hoch] | Breadcrumbs (klickbar) | [Aktualisieren]
+/// Die Pfad-Eingabe erscheint nur im Bearbeiten-Modus (Strg+L).
+pub struct Pathbar {
+    pub root: gtk::Box,
+    pub back: gtk::Button,
+    pub forward: gtk::Button,
+    pub up: gtk::Button,
+    pub refresh: gtk::Button,
+    pub crumbs: gtk::Box,
+    pub entry: gtk::Entry,
+}
+
+/// Kleiner Icon-Button in Explorer-Größe
+fn nav_button(icon: &str, name: &str) -> gtk::Button {
+    let img = gtk::Image::from_icon_name(icon);
+    img.set_pixel_size(16);
+    let btn = gtk::Button::builder().child(&img).build();
+    btn.set_widget_name(name);
+    btn.add_css_class("nav-btn");
+    btn
+}
+
+pub fn build_pathbar_full() -> Pathbar {
+    let root = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(4)
-        .halign(gtk::Align::Fill)
-        .valign(gtk::Align::Start)
+        .build();
+    root.set_widget_name("pathbar-row");
+    root.set_margin_start(8);
+    root.set_margin_end(8);
+    root.set_margin_top(4);
+    root.set_margin_bottom(4);
+
+    let back = nav_button("go-previous", "btn-back");
+    let forward = nav_button("go-next", "btn-fwd");
+    let up = nav_button("go-up", "btn-up");
+    let refresh = nav_button("view-refresh", "btn-refresh");
+
+    // Breadcrumbs (Dolphin/Explorer-Stil)
+    let crumbs = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(2)
+        .halign(gtk::Align::Start)
         .hexpand(true)
         .build();
-    bar.set_widget_name("pathbar-row");
-    bar.set_margin_start(10);
-    bar.set_margin_end(10);
-    bar.set_margin_top(8);
-    bar.set_margin_bottom(4);
+    crumbs.set_widget_name("pathbar-crumbs");
 
-    let back = gtk::Button::builder()
-        .child(&gtk::Image::from_icon_name("go-previous"))
-        .build();
-    back.add_css_class("nav-btn");
-    back.set_widget_name("btn-back");
+    // Pfad-Eingabe – versteckt, bis der Bearbeiten-Modus aktiviert wird
+    let entry = gtk::Entry::builder().placeholder_text("Ort").build();
+    entry.set_widget_name("pathbar");
+    entry.set_hexpand(true);
+    entry.set_visible(false);
+    entry.add_css_class("pathbar-entry");
 
-    let fwd = gtk::Button::builder()
-        .child(&gtk::Image::from_icon_name("go-next"))
-        .build();
-    fwd.add_css_class("nav-btn");
-    fwd.set_widget_name("btn-fwd");
+    root.append(&back);
+    root.append(&forward);
+    root.append(&up);
+    root.append(&crumbs);
+    root.append(&entry);
+    root.append(&refresh);
 
-    let up = gtk::Button::builder()
-        .child(&gtk::Image::from_icon_name("go-up"))
-        .build();
-    up.add_css_class("nav-btn");
-    up.set_widget_name("btn-up");
+    Pathbar {
+        root,
+        back,
+        forward,
+        up,
+        refresh,
+        crumbs,
+        entry,
+    }
+}
 
-    let home = gtk::Button::builder()
-        .child(&gtk::Image::from_icon_name("go-home"))
-        .build();
-    home.add_css_class("nav-btn");
-    home.set_widget_name("btn-home");
+impl Pathbar {
+    /// Bearbeiten-Modus: Entry statt Breadcrumbs zeigen
+    #[allow(dead_code)] // von den Tests genutzt
+    pub fn set_edit_mode(&self, edit: bool) {
+        self.crumbs.set_visible(!edit);
+        self.entry.set_visible(edit);
+        if edit {
+            self.entry.grab_focus();
+        }
+    }
 
-    let sep = gtk::Separator::new(gtk::Orientation::Vertical);
-    sep.set_valign(gtk::Align::Fill);
-    sep.set_hexpand(false);
+    /// Breadcrumbs neu aufbauen; Klick auf ein Segment ruft `on_click` auf
+    #[allow(dead_code)] // von den Tests genutzt
+    pub fn set_crumbs(&self, path: &Path, on_click: &Rc<dyn Fn(PathBuf)>) {
+        set_crumbs_on(&self.crumbs, path, on_click);
+    }
+}
 
-    let path = gtk::Entry::builder()
-        .placeholder_text("Ort")
-        .hexpand(true)
-        .build();
-    path.set_widget_name("pathbar");
-    path.add_css_class("pathbar-entry");
+/// Breadcrumbs in eine beliebige Box bauen (auch ohne Pathbar-Handle nutzbar)
+pub fn set_crumbs_on(crumbs: &gtk::Box, path: &Path, on_click: &Rc<dyn Fn(PathBuf)>) {
+    while let Some(c) = crumbs.first_child() {
+        crumbs.remove(&c);
+    }
 
-    bar.append(&back);
-    bar.append(&fwd);
-    bar.append(&up);
-    bar.append(&home);
-    bar.append(&sep);
-    bar.append(&path);
+    let mut prefix = PathBuf::new();
+    let total = path.components().count();
+    for (i, comp) in path.components().enumerate() {
+        let last = i + 1 == total;
+        prefix.push(comp.as_os_str());
+        let label = if comp.as_os_str() == "/" {
+            "/".to_string()
+        } else {
+            comp.as_os_str().to_string_lossy().into_owned()
+        };
 
-    bar
+        if last {
+            // Aktuelles Verzeichnis: hervorgehoben, nicht klickbar
+            let lbl = gtk::Label::new(Some(&label));
+            lbl.add_css_class("crumb-current");
+            crumbs.append(&lbl);
+        } else {
+            let seg = prefix.clone();
+            let btn = gtk::Button::new();
+            btn.set_label(&label);
+            btn.add_css_class("crumb");
+            let on_click = on_click.clone();
+            btn.connect_clicked(move |_| on_click(seg.clone()));
+            crumbs.append(&btn);
+            let sep = gtk::Label::new(Some("›"));
+            sep.add_css_class("crumb-sep");
+            crumbs.append(&sep);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use gtk::prelude::WidgetExt;
 
-    /// Sammelt alle Kinder eines Widgets als Vec.
-    fn children(widget: &impl IsA<gtk::Widget>) -> Vec<gtk::Widget> {
-        let mut result = Vec::new();
-        let mut child = widget.first_child();
+    #[gtk::test]
+    fn pathbar_hat_kompakte_navigation() {
+        let pb = build_pathbar_full();
+        assert_eq!(pb.root.widget_name().as_str(), "pathbar-row");
+        assert_eq!(pb.back.widget_name().as_str(), "btn-back");
+        assert_eq!(pb.forward.widget_name().as_str(), "btn-fwd");
+        assert_eq!(pb.up.widget_name().as_str(), "btn-up");
+        assert_eq!(pb.refresh.widget_name().as_str(), "btn-refresh");
+        // Entry ist erst im Bearbeiten-Modus sichtbar
+        assert!(!gtk::prelude::WidgetExt::is_visible(&pb.entry));
+        assert!(gtk::prelude::WidgetExt::is_visible(&pb.crumbs));
+    }
+
+    #[gtk::test]
+    fn breadcrumbs_werden_gebaut_und_sind_klickbar() {
+        let pb = build_pathbar_full();
+        let clicked = Rc::new(RefCell::new(None::<PathBuf>));
+        let clicked_c = clicked.clone();
+        let on_click: Rc<dyn Fn(PathBuf)> =
+            Rc::new(move |p| *clicked_c.borrow_mut() = Some(p));
+
+        pb.set_crumbs(Path::new("/home/jonas"), &on_click);
+
+        // "/"-Button, ›, "home"-Button, ›, "jonas"-Label
+        let mut names = Vec::new();
+        let mut child = pb.crumbs.first_child();
         while let Some(c) = child {
-            result.push(c);
-            child = result.last().unwrap().next_sibling();
-        }
-        result
-    }
-
-    #[gtk::test]
-    fn pathbar_hat_widget_name_und_sechs_kinder() {
-        let bar = build_pathbar();
-
-        assert_eq!(bar.widget_name().as_str(), "pathbar-row");
-        assert_eq!(
-            children(&bar).len(),
-            6,
-            "4 Nav-Buttons + Separator + Pfad-Eingabe"
-        );
-    }
-
-    #[gtk::test]
-    fn nav_buttons_besitzen_namen_und_klasse() {
-        let bar = build_pathbar();
-
-        let expected = ["btn-back", "btn-fwd", "btn-up", "btn-home"];
-        let buttons: Vec<String> = children(&bar)
-            .iter()
-            .filter_map(|w| w.downcast_ref::<gtk::Button>().map(|b| b.widget_name().to_string()))
-            .collect();
-        assert_eq!(buttons, expected);
-
-        for widget in children(&bar) {
-            if widget.downcast_ref::<gtk::Button>().is_some() {
-                assert!(widget.has_css_class("nav-btn"));
+            if let Ok(b) = c.clone().downcast::<gtk::Button>() {
+                names.push(b.label().unwrap_or_default());
+            } else if let Ok(l) = c.clone().downcast::<gtk::Label>() {
+                names.push(l.text());
             }
+            child = c.next_sibling();
         }
-    }
+        assert_eq!(names, vec!["/", "›", "home", "›", "jonas"]);
 
-    #[gtk::test]
-    fn pfad_eingabe_hat_placeholder() {
-        let bar = build_pathbar();
-
-        let entry = children(&bar)
-            .iter()
-            .find_map(|w| w.downcast_ref::<gtk::Entry>().cloned())
-            .expect("Pfad-Eingabe fehlt");
-        assert_eq!(entry.widget_name().as_str(), "pathbar");
-        assert!(entry.has_css_class("pathbar-entry"));
-        assert_eq!(entry.placeholder_text(), Some("Ort".into()));
-        assert!(entry.hexpands());
+        // Klick auf "/" navigiert zum Wurzel-Pfad
+        let first = pb.crumbs.first_child().unwrap();
+        let btn = first.downcast::<gtk::Button>().unwrap();
+        btn.emit_clicked();
+        assert_eq!(clicked.borrow().as_ref(), Some(&PathBuf::from("/")));
     }
 }

@@ -8,7 +8,7 @@ use std::rc::Rc;
 mod ui;
 
 use ui::styles::apply_liquid_glass_css;
-use ui::{fileview, sidebar};
+use ui::{fileview, pathbar, sidebar};
 
 // ============================================================
 // Navigationshistorie (pure Logik, unit-testbar)
@@ -174,6 +174,7 @@ fn build_menubar() -> gtk::Widget {
 
     let gehe = gio::Menu::new();
     gehe.append(Some("Startordner"), Some("win.go-home"));
+    gehe.append(Some("Ort bearbeiten (Strg+L)"), Some("win.edit-location"));
     gehe.append(Some("Übergeordneter Ordner"), Some("win.go-up"));
     gehe.append(Some("Zurück"), Some("win.go-back"));
     gehe.append(Some("Vorwärts"), Some("win.go-forward"));
@@ -229,13 +230,11 @@ fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
         .spacing(0)
         .build();
 
-    let path_bar = ui::pathbar::build_pathbar();
-    let tool_bar = ui::toolbar::build_toolbar();
+    let path_bar = ui::pathbar::build_pathbar_full();
     let file_view_full = ui::fileview::build_fileview_full();
     let file_view = file_view_full.root.clone();
 
-    main_col.append(&path_bar);
-    main_col.append(&tool_bar);
+    main_col.append(&path_bar.root);
     main_col.append(&file_view);
 
     splitter.set_start_child(Some(&sidebar));
@@ -261,7 +260,7 @@ fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
     window.set_decorated(false);
     window.present();
 
-    wire_actions(app, &window, &file_view_full, &status_label);
+    wire_actions(app, &window, &file_view_full, &path_bar, &status_label);
 
     // Kurz nach dem Mapping: KWin-Frosted-Glass hinter dem Fenster aktivieren
     let win_for_blur = window.clone();
@@ -281,14 +280,12 @@ fn wire_actions(
     app: &gtk::Application,
     window: &gtk::ApplicationWindow,
     file_view_full: &fileview::FileView,
+    path_bar: &pathbar::Pathbar,
     status_label: &gtk::Label,
 ) {
     use fileview::populate_store;
 
     // --- Handles über den Widget-Baum suchen -----------------------------
-    let path_entry = find_widget_by_name(window, "pathbar")
-        .and_then(|w| w.downcast::<gtk::Entry>().ok())
-        .expect("Pfad-Eingabe fehlt");
     let filter_model = find_widget_by_name(window, "fileview_tree")
         .and_then(|w| w.downcast::<gtk::TreeView>().ok())
         .and_then(|t| t.model())
@@ -306,45 +303,48 @@ fn wire_actions(
     let nav = Rc::new(std::cell::RefCell::new(NavHistory::new(home_dir())));
     let show_hidden = Rc::new(std::cell::Cell::new(false));
 
-    // reload(): Verzeichnis laden, Pfadanzeige + Button-Zustände aktualisieren
+    // navigate(): Historie erweitern und reload() aufrufen (late-bound,
+    // damit reload die Breadcrumbs-Klicks auf navigate verdrahten kann)
+    let reload_cell: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> =
+        Rc::new(std::cell::RefCell::new(None));
+    let nav_navigate = nav.clone();
+    let reload_cell_navigate = reload_cell.clone();
+    let navigate = Rc::new(move |path: PathBuf| {
+        nav_navigate.borrow_mut().navigate(path);
+        if let Some(reload_fn) = reload_cell_navigate.borrow().as_ref() {
+            reload_fn();
+        }
+    });
+
+    // reload(): Verzeichnis laden, Breadcrumbs + Pfadanzeige + Buttons + Status
     let nav_reload = nav.clone();
     let hidden_reload = show_hidden.clone();
-    let entry_reload = path_entry.clone();
+    let entry_reload = path_bar.entry.clone();
+    let crumbs_reload = path_bar.crumbs.clone();
+    let pb_entry_reload = path_bar.entry.clone();    let back_reload = path_bar.back.clone();
+    let fwd_reload = path_bar.forward.clone();
+    let up_reload = path_bar.up.clone();
+    let navigate_for_crumbs: Rc<dyn Fn(PathBuf)> = navigate.clone();
     let store_reload = store.clone();
-    let window_reload = window.clone();
     let status_reload = status_label.clone();
     let reload = Rc::new(move || {
         let current = nav_reload.borrow().current().clone();
         populate_store(&store_reload, &current, hidden_reload.get());
         entry_reload.set_text(&current.to_string_lossy());
+        // Breadcrumbs (Klick → navigate; zyklische Rc-Kette ist bewusst
+        // app-lebenslang wie die Widgets selbst)
+        pathbar::set_crumbs_on(&crumbs_reload, &current, &navigate_for_crumbs);
+        crumbs_reload.set_visible(true);
+        pb_entry_reload.set_visible(false);
         // Statusleiste: Zählung (Dolphin-Stil)
         let entries = fileview::read_dir_entries(&current, hidden_reload.get()).unwrap_or_default();
         let dirs = entries.iter().filter(|(_, kind, _)| kind == "Ordner").count();
         status_reload.set_text(&format!("{} Ordner, {} Dateien", dirs, entries.len() - dirs));
-        let can_back = nav_reload.borrow().can_back();
-        let can_forward = nav_reload.borrow().can_forward();
-        let can_up = nav_reload.borrow().up().is_some();
-        for (name, active) in [
-            ("btn-back", can_back),
-            ("tb-back", can_back),
-            ("btn-fwd", can_forward),
-            ("tb-fwd", can_forward),
-            ("btn-up", can_up),
-            ("tb-up", can_up),
-        ] {
-            if let Some(btn) = find_button(&window_reload, name) {
-                btn.set_sensitive(active);
-            }
-        }
+        back_reload.set_sensitive(nav_reload.borrow().can_back());
+        fwd_reload.set_sensitive(nav_reload.borrow().can_forward());
+        up_reload.set_sensitive(nav_reload.borrow().up().is_some());
     });
-
-    // navigate(): Historie erweitern und neu laden
-    let nav_navigate = nav.clone();
-    let reload_navigate = reload.clone();
-    let navigate = Rc::new(move |path: PathBuf| {
-        nav_navigate.borrow_mut().navigate(path);
-        reload_navigate();
-    });
+    *reload_cell.borrow_mut() = Some(reload.clone());
 
     // --- Fenster-Buttons --------------------------------------------------
     let win_close = window.clone();
@@ -432,14 +432,6 @@ fn wire_actions(
     }
     tree_sel.add_controller(gesture);
 
-    // --- Navigations-Buttons (Pfadleiste und Toolbar) ----------------------
-    let wire_nav = |window: &gtk::ApplicationWindow, name: &str, action: &Rc<dyn Fn()>| {
-        if let Some(btn) = find_button(window, name) {
-            let action = action.clone();
-            btn.connect_clicked(move |_| action());
-        }
-    };
-
     let nav_back = nav.clone();
     let reload_back = reload.clone();
     let go_back: Rc<dyn Fn()> = Rc::new(move || {
@@ -466,37 +458,48 @@ fn wire_actions(
             navigate_up(parent);
         }
     });
-    let navigate_home = navigate.clone();
-    let go_home: Rc<dyn Fn()> = Rc::new(move || navigate_home(home_dir()));
     let reload_refresh = reload.clone();
     let go_refresh: Rc<dyn Fn()> = Rc::new(move || reload_refresh());
 
-    for name in ["btn-back", "tb-back"] {
-        wire_nav(window, name, &go_back);
+    // Kompakte Pfadleiste: Buttons direkt verdrahten
+    path_bar.back.connect_clicked(move |_| go_back());
+    path_bar.forward.connect_clicked(move |_| go_forward());
+    path_bar.up.connect_clicked(move |_| go_up());
+    path_bar.refresh.connect_clicked(move |_| go_refresh());
+
+    // --- Pfad-Eingabe: Enter navigiert, Escape bricht ab -------------------
+    {
+        let nav_entry = nav.clone();
+        let navigate_entry = navigate.clone();
+        let pb_crumbs = path_bar.crumbs.clone();
+        let pb_entry = path_bar.entry.clone();
+        path_bar.entry.connect_activate(move |entry| {
+            let current = nav_entry.borrow().current().clone();
+            if let Some(path) = expand_path(&entry.text(), &current) {
+                entry.set_text("");
+                navigate_entry(path);
+            }
+            pb_crumbs.set_visible(true);
+            pb_entry.set_visible(false);
+        });
     }
-    for name in ["btn-fwd", "tb-fwd"] {
-        wire_nav(window, name, &go_forward);
-    }
-    for name in ["btn-up", "tb-up"] {
-        wire_nav(window, name, &go_up);
-    }
-    for name in ["btn-home", "tb-home"] {
-        wire_nav(window, name, &go_home);
-    }
-    for name in ["tb-refresh"] {
-        wire_nav(window, name, &go_refresh);
+    {
+        // Escape im Entry → zurück zu den Breadcrumbs
+        let key = gtk::EventControllerKey::new();
+        let pb_crumbs = path_bar.crumbs.clone();
+        let pb_entry = path_bar.entry.clone();
+        key.connect_key_pressed(move |_, keyval, _code, _mod| {
+            if keyval == gtk::gdk::Key::Escape {
+                pb_crumbs.set_visible(true);
+                pb_entry.set_visible(false);
+                true.into()
+            } else {
+                false.into()
+            }
+        });
+        path_bar.entry.add_controller(key);
     }
 
-    // --- Pfad-Eingabe: Enter navigiert ------------------------------------
-    let nav_entry = nav.clone();
-    let navigate_entry = navigate.clone();
-    path_entry.connect_activate(move |entry| {
-        let current = nav_entry.borrow().current().clone();
-        if let Some(path) = expand_path(&entry.text(), &current) {
-            entry.set_text("");
-            navigate_entry(path);
-        }
-    });
 
     // --- Sidebar: Ort anklicken navigiert ----------------------------------
     let navigate_places = navigate.clone();
@@ -665,6 +668,23 @@ fn wire_actions(
         let _ = Command::new("xterm").current_dir(&dir).spawn();
     });
     actions.add_action(&a_terminal);
+
+    // Strg+L: Ort bearbeiten (Dolphin-Stil)
+    let a_edit_location = gio::SimpleAction::new("edit-location", None);
+    {
+        let nav_edit = nav.clone();
+        let pb_entry = path_bar.entry.clone();
+        let pb_crumbs = path_bar.crumbs.clone();
+        a_edit_location.connect_activate(move |_, _| {
+            pb_crumbs.set_visible(false);
+            pb_entry.set_visible(true);
+            let current = nav_edit.borrow().current().clone();
+            pb_entry.set_text(&current.to_string_lossy());
+            pb_entry.select_region(0, pb_entry.text().len() as i32);
+            pb_entry.grab_focus();
+        });
+    }
+    actions.add_action(&a_edit_location);
 
     // --- Aktionen auf der Auswahl (Kontextmenü/Kürzel) ----------------------
     let sel_name = |tree: &gtk::TreeView| -> Option<String> {
@@ -1004,10 +1024,10 @@ mod tests {
         entry.emit_activate();
         assert_eq!(entry.text(), "gibtsnicht-xyz", "ungültige Eingabe darf nicht weg");
 
-        // 7. Home-Button → Home (von unterwegs)
+        // 7. Home über die Gehe-zu-Aktion (Button entfiel im kompakten Layout)
         entry.set_text("../");
         entry.emit_activate();
-        button("btn-home").emit_clicked();
+        gtk::prelude::WidgetExt::activate_action(&win, "win.go-home", None).ok().unwrap();
         assert_eq!(entry.text(), home.to_string_lossy().as_ref());
 
         // 8. Sidebar-Ort → Ort-Pfad
@@ -1151,7 +1171,7 @@ mod tests {
     #[gtk::test]
     #[ignore]
     fn screenshot_mit_ausgewaehlter_datei() {
-        use crate::ui::{fileview, pathbar, sidebar, titlebar, toolbar};
+        use crate::ui::{fileview, pathbar, sidebar, titlebar};
 
         super::apply_liquid_glass_css();
 
@@ -1175,8 +1195,7 @@ mod tests {
             .orientation(gtk::Orientation::Vertical)
             .spacing(0)
             .build();
-        main_col.append(&pathbar::build_pathbar());
-        main_col.append(&toolbar::build_toolbar());
+        main_col.append(&pathbar::build_pathbar_full().root);
         main_col.append(&fileview::build_fileview_full().root);
         splitter.set_start_child(Some(&sidebar));
         splitter.set_end_child(Some(&main_col));
