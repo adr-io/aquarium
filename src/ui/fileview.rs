@@ -98,16 +98,19 @@ pub fn entry_kind(is_dir: bool, name: &str) -> String {
 }
 
 /// Liest ein Verzeichnis: Ordner zuerst, dann Dateien, jeweils alphabetisch
-/// (Groß-/Kleinschreibung ignorieren). Versteckte Einträge („.“) werden
-/// übersprungen. Zeilen: (Name, Typ, Größe).
-pub fn read_dir_entries(path: &std::path::Path) -> std::io::Result<Vec<(String, String, String)>> {
+/// (Groß-/Kleinschreibung ignorieren). Versteckte Einträge („.“) nur bei
+/// `show_hidden`. Zeilen: (Name, Typ, Größe).
+pub fn read_dir_entries(
+    path: &std::path::Path,
+    show_hidden: bool,
+) -> std::io::Result<Vec<(String, String, String)>> {
     let mut dirs: Vec<(String, String, String)> = Vec::new();
     let mut files: Vec<(String, String, String)> = Vec::new();
 
     for entry in std::fs::read_dir(path)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+        if name.starts_with('.') && !show_hidden {
             continue;
         }
         let md = entry.metadata()?;
@@ -136,9 +139,13 @@ pub fn read_dir_entries(path: &std::path::Path) -> std::io::Result<Vec<(String, 
 
 /// Füllt das Modell mit dem Inhalt eines Verzeichnisses. Gibt die Zeilenzahl
 /// zurück; bei Fehlern (z. B. keine Leserechte) bleibt das Modell leer.
-pub fn populate_store(store: &ListStore, path: &std::path::Path) -> usize {
+pub fn populate_store(
+    store: &ListStore,
+    path: &std::path::Path,
+    show_hidden: bool,
+) -> usize {
     store.clear();
-    let entries = read_dir_entries(path).unwrap_or_default();
+    let entries = read_dir_entries(path, show_hidden).unwrap_or_default();
     for (name, kind, size) in &entries {
         let iter = store.append();
         store.set(
@@ -233,12 +240,20 @@ mod tests {
         std::fs::write(tmp.join("alpha.txt"), "abc").unwrap();
 
         // Pure Logik: Ordner zuerst, dann Dateien alphabetisch
-        let entries = read_dir_entries(Path::new(&tmp)).expect("read_dir");
+        let entries = read_dir_entries(Path::new(&tmp), false).expect("read_dir");
         let names: Vec<&str> = entries.iter().map(|(n, _, _)| n.as_str()).collect();
         assert_eq!(
             names,
             vec!["Unterordner", "alpha.txt", "foto.png", "README.md"]
         );
+        // Versteckte Dateien nur mit show_hidden
+        assert_eq!(read_dir_entries(Path::new(&tmp), false).unwrap().len(), 4);
+        std::fs::write(tmp.join(".versteckt.txt"), "x").unwrap();
+        let mit_hidden = read_dir_entries(Path::new(&tmp), true).unwrap();
+        assert_eq!(mit_hidden.len(), 5);
+        assert!(mit_hidden.iter().any(|(n, _, _)| n == ".versteckt.txt"));
+        // Aber standardmäßig ausgeblendet
+        assert_eq!(read_dir_entries(Path::new(&tmp), false).unwrap().len(), 4);
         assert_eq!(entries[0].1, "Ordner");
         assert_eq!(entries[0].2, "—");
         assert_eq!(entries[1].1, "Textdokument");
@@ -254,7 +269,7 @@ mod tests {
             .and_then(|c| c.downcast::<TreeView>().ok())
             .expect("TreeView fehlt");
         let model = tree.model().and_downcast::<ListStore>().expect("ListStore");
-        assert_eq!(populate_store(&model, Path::new(&tmp)), 4);
+        assert_eq!(populate_store(&model, Path::new(&tmp), false), 4);
         assert_eq!(model.iter_n_children(None), 4);
 
         let _ = std::fs::remove_dir_all(&tmp);

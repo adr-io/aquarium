@@ -14,19 +14,63 @@ pub fn apply_liquid_glass_css() {
      specular Highlight oben, Refraktions-Kante unten
    ============================================================ */
 
-/* Root-Fenster: hauchdünne Glaslinse */
+/* Root-Fenster: dunkle Glasscheibe mit Linsenschimmer von oben.
+   Etwas mehr Deckkraft als reines Weiß-Glas, damit Text lesbar bleibt. */
 window {
-    background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.32);
+    background: linear-gradient(
+        to bottom,
+        rgba(20, 28, 46, 0.46),
+        rgba(6, 10, 20, 0.58)
+    );
+    border: 1px solid rgba(255, 255, 255, 0.38);
     border-radius: 30px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50);
+}
+
+/* Menüleiste: hauchdünne Glasscheibe oben */
+menubar {
+    background: rgba(255, 255, 255, 0.06);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+    font-size: 12px;
+}
+
+menubar item {
+    color: #eef6ff;
+    padding: 5px 12px;
+    border-radius: 10px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+    transition: all 120ms ease-out;
+}
+
+menubar item:hover {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+/* Popover-Menüs: dunkles Glas */
+popover.menu > contents {
+    background: rgba(14, 20, 34, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 14px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+
+popover.menu item {
+    color: #eef6ff;
+    padding: 6px 14px;
+    border-radius: 8px;
+}
+
+popover.menu item:hover {
+    background: rgba(120, 214, 255, 0.22);
 }
 
 /* Sidebar: klare Scheibe, nur Kante sichtbar */
 sidebar, box#sidebar {
-    background: rgba(255, 255, 255, 0.035);
+    background: rgba(255, 255, 255, 0.07);
     border: none;
-    border-right: 1px solid rgba(255, 255, 255, 0.16);
+    border-right: 1px solid rgba(255, 255, 255, 0.18);
     border-top-left-radius: 28px;
     border-bottom-left-radius: 28px;
     color: #eef6ff;
@@ -46,25 +90,26 @@ scrolledwindow.sidebar-scroll, scrolledwindow#fileview_scroll {
 /* Achtung: Element-Selektoren matchen GTK-CSS-Node-Namen (box, row, …),
    nicht set_widget_name() – daher #ID/Klassen-Selektoren verwenden! */
 box#sidebar row.place-row {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.10);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 11px;
     color: #eef6ff;
     padding: 9px 14px;
     margin: 3px 6px;
     min-height: 38px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
 box#sidebar row.place-row:hover {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.18);
     color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.40);
+    border: 1px solid rgba(255, 255, 255, 0.45);
 }
 
 box#sidebar row.place-row:selected {
-    background: rgba(120, 214, 255, 0.20);
+    background: rgba(120, 214, 255, 0.28);
     color: #ffffff;
-    border: 1px solid rgba(160, 228, 255, 0.65);
+    border: 1px solid rgba(160, 228, 255, 0.70);
 }
 
 /* Sidebar-Header */
@@ -124,8 +169,8 @@ box#titlebar button#winmax:hover {
 
 /* Pfadleiste: Tropfen-Pill, nur Rand + Highlight */
 entry#pathbar {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.30);
     border-radius: 17px;
     color: #f4faff;
     padding: 5px 14px;
@@ -159,8 +204,8 @@ box#pathbar-row button.nav-btn:hover {
 
 /* Toolbar: hauchdünne Glasscheibe */
 box#toolbar {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.20);
     border-radius: 20px;
     margin: 4px 10px 0 10px;
     padding: 5px 10px;
@@ -168,8 +213,8 @@ box#toolbar {
 }
 
 box#toolbar button {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.20);
     border-radius: 16px;
     color: #eef6ff;
     padding: 4px 12px;
@@ -269,20 +314,20 @@ scrollbar slider:hover {
     background: rgba(255, 255, 255, 0.40);
 }
 
-/* Lesbarkeit: dezenter Text-Schatten überall */
+/* Lesbarkeit: kräftigerer Text-Schatten überall */
 label {
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.60);
 }
 
 /* Allgemeine Buttons: Wassertropfen */
 button {
-    background: rgba(255, 255, 255, 0.055);
-    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.26);
     border-radius: 16px;
     color: #f4faff;
     padding: 5px 14px;
     font-size: 12px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
     transition: all 120ms ease-out;
 }
 

@@ -1,5 +1,6 @@
 use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk::gio;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -140,8 +141,7 @@ fn clean_path(path: &PathBuf) -> PathBuf {
 fn find_widget_by_name(
     root: &impl IsA<gtk::Widget>,
     name: &str,
-) -> Option<gtk::Widget> {
-    if root.widget_name().as_str() == name {
+) -> Option<gtk::Widget> {    if root.widget_name().as_str() == name {
         return Some(root.clone().upcast());
     }
     let mut child = root.first_child();
@@ -157,6 +157,37 @@ fn find_widget_by_name(
 fn find_button(window: &gtk::ApplicationWindow, name: &str) -> Option<gtk::Button> {
     find_widget_by_name(window, name)
         .and_then(|w| w.downcast::<gtk::Button>().ok())
+}
+
+/// Menüleiste mit echten Aktionen (unter der Gruppe „win“, die in
+/// wire_actions an das Fenster gehängt wird).
+fn build_menubar() -> gtk::Widget {
+    let datei = gio::Menu::new();
+    datei.append(Some("Neuer Ordner"), Some("win.new-folder"));
+    datei.append(Some("Aktualisieren"), Some("win.refresh"));
+    datei.append(Some("Beenden"), Some("win.quit"));
+
+    let ansicht = gio::Menu::new();
+    ansicht.append(Some("Versteckte Dateien"), Some("win.toggle-hidden"));
+
+    let gehe = gio::Menu::new();
+    gehe.append(Some("Startordner"), Some("win.go-home"));
+    gehe.append(Some("Übergeordneter Ordner"), Some("win.go-up"));
+    gehe.append(Some("Zurück"), Some("win.go-back"));
+    gehe.append(Some("Vorwärts"), Some("win.go-forward"));
+
+    let hilfe = gio::Menu::new();
+    hilfe.append(Some("Über aquarium"), Some("win.about"));
+
+    let model = gio::Menu::new();
+    model.append_submenu(Some("Datei"), &datei);
+    model.append_submenu(Some("Ansicht"), &ansicht);
+    model.append_submenu(Some("Gehe zu"), &gehe);
+    model.append_submenu(Some("Hilfe"), &hilfe);
+
+    let menubar = gtk::PopoverMenuBar::from_model(Some(&model));
+    menubar.set_widget_name("menubar");
+    menubar.upcast()
 }
 
 fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
@@ -178,6 +209,10 @@ fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
     // Custom title bar
     let title_bar = ui::titlebar::build_titlebar();
     root.append(&title_bar);
+
+    // Menüleiste: Datei / Ansicht / Gehe zu / Hilfe (echte Aktionen)
+    let menu_bar = build_menubar();
+    root.append(&menu_bar);
 
     // Splitter: Sidebar | Main
     let splitter = gtk::Paned::builder()
@@ -244,15 +279,17 @@ fn wire_actions(app: &gtk::Application, window: &gtk::ApplicationWindow) {
 
     // --- Navigationszustand ----------------------------------------------
     let nav = Rc::new(std::cell::RefCell::new(NavHistory::new(home_dir())));
+    let show_hidden = Rc::new(std::cell::Cell::new(false));
 
     // reload(): Verzeichnis laden, Pfadanzeige + Button-Zustände aktualisieren
     let nav_reload = nav.clone();
+    let hidden_reload = show_hidden.clone();
     let entry_reload = path_entry.clone();
     let store_reload = store.clone();
     let window_reload = window.clone();
     let reload = Rc::new(move || {
         let current = nav_reload.borrow().current().clone();
-        populate_store(&store_reload, &current);
+        populate_store(&store_reload, &current, hidden_reload.get());
         entry_reload.set_text(&current.to_string_lossy());
         let can_back = nav_reload.borrow().can_back();
         let can_forward = nav_reload.borrow().can_forward();
@@ -403,6 +440,106 @@ fn wire_actions(app: &gtk::Application, window: &gtk::ApplicationWindow) {
 
     // Startansicht: Home-Verzeichnis laden
     reload();
+
+    // --- Aktionen für die Menüleiste + Tastenkürzel -----------------------
+    let actions = gio::SimpleActionGroup::new();
+
+    let a_new_folder = gio::SimpleAction::new("new-folder", None);
+    let nav_nf = nav.clone();
+    let reload_nf = reload.clone();
+    a_new_folder.connect_activate(move |_, _| {
+        let base = nav_nf.borrow().current().clone();
+        let mut name = String::from("Neuer Ordner");
+        let mut n = 2;
+        while base.join(&name).exists() {
+            name = format!("Neuer Ordner {n}");
+            n += 1;
+        }
+        let _ = std::fs::create_dir(base.join(&name));
+        reload_nf();
+    });
+    actions.add_action(&a_new_folder);
+
+    let a_hidden = gio::SimpleAction::new_stateful("toggle-hidden", None, &false.to_variant());
+    let hidden_toggle = show_hidden.clone();
+    let reload_hidden = reload.clone();
+    a_hidden.connect_change_state(move |_, state| {
+        let on = state.and_then(|s| s.get::<bool>()).unwrap_or(false);
+        hidden_toggle.set(on);
+        reload_hidden();
+    });
+    actions.add_action(&a_hidden);
+
+    let a_home = gio::SimpleAction::new("go-home", None);
+    let navigate_home_action = navigate.clone();
+    a_home.connect_activate(move |_, _| navigate_home_action(home_dir()));
+    actions.add_action(&a_home);
+
+    let a_up = gio::SimpleAction::new("go-up", None);
+    let nav_up_action = nav.clone();
+    let navigate_up_action = navigate.clone();
+    a_up.connect_activate(move |_, _| {
+        let parent = nav_up_action.borrow().up();
+        if let Some(parent) = parent {
+            navigate_up_action(parent);
+        }
+    });
+    actions.add_action(&a_up);
+
+    let a_back = gio::SimpleAction::new("go-back", None);
+    let nav_back_action = nav.clone();
+    let reload_back_action = reload.clone();
+    a_back.connect_activate(move |_, _| {
+        let previous = nav_back_action.borrow_mut().back();
+        if previous.is_some() {
+            reload_back_action();
+        }
+    });
+    actions.add_action(&a_back);
+
+    let a_forward = gio::SimpleAction::new("go-forward", None);
+    let nav_fwd_action = nav.clone();
+    let reload_fwd_action = reload.clone();
+    a_forward.connect_activate(move |_, _| {
+        let next = nav_fwd_action.borrow_mut().forward();
+        if next.is_some() {
+            reload_fwd_action();
+        }
+    });
+    actions.add_action(&a_forward);
+
+    let a_refresh = gio::SimpleAction::new("refresh", None);
+    let reload_refresh_action = reload.clone();
+    a_refresh.connect_activate(move |_, _| reload_refresh_action());
+    actions.add_action(&a_refresh);
+
+    let a_quit = gio::SimpleAction::new("quit", None);
+    let win_quit = window.clone();
+    a_quit.connect_activate(move |_, _| win_quit.destroy());
+    actions.add_action(&a_quit);
+
+    let a_about = gio::SimpleAction::new("about", None);
+    a_about.connect_activate(|_, _| {
+        let about = gtk::AboutDialog::new();
+        about.set_program_name(Some("aquarium"));
+        about.set_version(Some(env!("CARGO_PKG_VERSION")));
+        about.set_comments(Some("Liquid-Glass-Dateimanager in Rust/GTK4"));
+        about.set_logo_icon_name(Some("org.jonas.aquarium"));
+        about.set_modal(true);
+        about.show();
+    });
+    actions.add_action(&a_about);
+
+    window.insert_action_group("win", Some(&actions));
+
+    // Tastenkürzel (Strata-inspiriert)
+    app.set_accels_for_action("win.refresh", &["F5"]);
+    app.set_accels_for_action("win.go-back", &["<Alt>Left"]);
+    app.set_accels_for_action("win.go-forward", &["<Alt>Right"]);
+    app.set_accels_for_action("win.go-up", &["<Alt>Up"]);
+    app.set_accels_for_action("win.go-home", &["<Alt>Home"]);
+    app.set_accels_for_action("win.toggle-hidden", &["<Control>h"]);
+    app.set_accels_for_action("win.new-folder", &["<Control>N"]);
 }
 
 /// Bittet KWin (X11/XWayland), hinter das Fenster zu verwischen
@@ -634,6 +771,59 @@ mod tests {
             tmp.join("aaa-ordner").to_string_lossy().as_ref(),
             "Doppelklick auf Ordner sollte hineinnavigieren"
         );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Funktions-Test der Menüleiste: Versteckte Dateien umschalten,
+    /// Neuer Ordner anlegen, Gehe zu Startordner.
+    #[gtk::test]
+    fn menubar_aktiviert_funktionen() {
+        let app = gtk::Application::builder()
+            .application_id("org.jonas.aquarium.menutest")
+            .build();
+        let win = build_ui(&app);
+
+        let menubar = find_widget_by_name(&win, "menubar")
+            .and_then(|w| w.downcast::<gtk::PopoverMenuBar>().ok())
+            .expect("Menüleiste fehlt");
+        let _ = menubar;
+
+        let entry = find_widget_by_name(&win, "pathbar")
+            .and_then(|w| w.downcast::<gtk::Entry>().ok())
+            .expect("kein Pfad-Entry");
+        let store = find_widget_by_name(&win, "fileview_tree")
+            .and_then(|w| w.downcast::<gtk::TreeView>().ok())
+            .and_then(|t| t.model())
+            .and_downcast::<gtk::ListStore>()
+            .expect("kein ListStore");
+
+        // Temp-Verzeichnis: eine sichtbare, eine versteckte Datei
+        let tmp = std::env::temp_dir().join(format!("aquarium-menu-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("sichtbar.txt"), "x").unwrap();
+        std::fs::write(tmp.join(".versteckt.txt"), "x").unwrap();
+
+        entry.set_text(tmp.to_string_lossy().as_ref());
+        entry.emit_activate();
+        assert_eq!(store.iter_n_children(None), 1, "versteckt sollte standardmäßig aus sein");
+
+        // Ansicht → Versteckte Dateien einschalten
+        assert!(
+            gtk::prelude::WidgetExt::activate_action(&win, "win.toggle-hidden", None).is_ok(),
+            "Aktion win.toggle-hidden sollte existieren"
+        );
+        assert_eq!(store.iter_n_children(None), 2);
+
+        // Datei → Neuer Ordner
+        gtk::prelude::WidgetExt::activate_action(&win, "win.new-folder", None).expect("Aktion fehlt");
+        assert!(tmp.join("Neuer Ordner").is_dir(), "Ordner sollte angelegt sein");
+        assert_eq!(store.iter_n_children(None), 3, "Liste sollte nach Neuer-Ordner neu laden");
+
+        // Gehe zu → Startordner
+        gtk::prelude::WidgetExt::activate_action(&win, "win.go-home", None).expect("Aktion fehlt");
+        assert_eq!(entry.text(), home_dir().to_string_lossy().as_ref());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
