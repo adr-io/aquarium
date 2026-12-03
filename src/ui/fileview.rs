@@ -3,19 +3,24 @@ use gtk::prelude::*;
 use gtk::{Align, CellRendererText, ListStore, Orientation, ScrolledWindow, TreeModelFilter, TreeView, TreeViewColumn};
 
 
-/// Handle auf alle Teile der Dateiansicht (root + Modelle + Suche)
+/// Handle auf alle Teile der Dateiansicht (root + Modelle + Suche).
+/// Einige Felder werden nur von den Tests gelesen.
 pub struct FileView {
     pub root: gtk::Box,
+    #[allow(dead_code)]
     pub store: ListStore,
+    #[allow(dead_code)]
     pub filter_model: TreeModelFilter,
+    #[allow(dead_code)]
     pub tree: TreeView,
     pub search_bar: gtk::SearchBar,
+    #[allow(dead_code)]
     pub search_entry: gtk::SearchEntry,
 }
 
 impl FileView {
-    /// Suchbegriff setzen (programatisch – search-changed feuert bei
-    /// set_text nicht zuverlässig): aktualisiert Anzeige + Filter.
+    /// Suchbegriff setzen (für Tests und künftige Aktionen).
+    #[allow(dead_code)]
     pub fn set_search_query(&self, text: &str) {
         self.search_entry.set_text(text);
         self.filter_model.refilter();
@@ -119,13 +124,32 @@ pub fn build_fileview_full() -> FileView {
     }
 }
 
-pub fn build_fileview() -> gtk::Box {
-    build_fileview_full().root
-}
-
 // ============================================================
 // Dateisystem-Helfer (pub, damit Unit-Tests sie prüfen können)
 // ============================================================
+
+/// Benennt einen Eintrag im selben Verzeichnis um.
+/// Fehler: leerer Name oder Ziel existiert bereits.
+pub fn rename_entry(old: &std::path::Path, new_name: &str) -> std::io::Result<std::path::PathBuf> {
+    if new_name.trim().is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "leerer Name",
+        ));
+    }
+    let new = old.with_file_name(new_name);
+    if new == old {
+        return Ok(new); // Name unverändert
+    }
+    if new.exists() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "Ziel existiert bereits",
+        ));
+    }
+    std::fs::rename(old, &new)?;
+    Ok(new)
+}
 
 /// Formatiert Bytes deutsch: 512 B, 12 KB, 2,4 MB …
 pub fn format_size(bytes: u64) -> String {
@@ -339,6 +363,36 @@ mod tests {
             }
         }
         count
+    }
+
+    #[gtk::test]
+    fn rename_entry_valide_und_konfliktfaelle() {
+        use crate::ui::fileview::rename_entry;
+        use std::path::Path;
+
+        let tmp = std::env::temp_dir().join(format!("aquarium-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let alt = tmp.join("alt.txt");
+        std::fs::write(&alt, "x").unwrap();
+
+        // Umbenennen funktioniert
+        let neu = rename_entry(Path::new(&alt), "neu.txt").expect("rename");
+        assert!(neu.is_file());
+        assert!(!alt.exists());
+
+        // Konflikt: Ziel existiert
+        let zweite = tmp.join("zweite.txt");
+        std::fs::write(&zweite, "y").unwrap();
+        assert!(rename_entry(Path::new(&zweite), "neu.txt").is_err());
+
+        // Leerer Name
+        assert!(rename_entry(Path::new(&zweite), "").is_err());
+
+        // Unveränderter Name ist kein Fehler
+        assert!(rename_entry(Path::new(&zweite), "zweite.txt").is_ok());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[gtk::test]

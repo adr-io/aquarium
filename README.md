@@ -20,6 +20,9 @@ KWin), Wassertropfen-Buttons und dunkler Edel-Optik. Geschrieben in Rust.
 - **Live-Suche (Flux-Stil)**: einfach eintippen, sobald das Fenster fokussiert
   ist – die Liste filtert sofort; Strg+F öffnet das Suchfeld, Escape leert es
 - **Terminal (F4)**: öffnet Konsole/Alacritty im aktuellen Ordner
+- **Dolphin-Aktionen**: Rechtsklick-Kontextmenü (Öffnen, Umbenennen F2,
+  Papierkorb Entf, Neuer Ordner, Terminal), Statusleiste mit Zählung und
+  Auswahlinfo, Backspace = übergeordneter Ordner, Umschalt+Entf löscht endgültig
 - **Navigationshistorie**: Zurück/Vorwärts wie im Browser, Pfad-Eingabe mit
   `~`, relativen Pfaden und `..`
 - **Sidebar** mit Orten (Startordner, Dokumente, Downloads, Bilder, Desktop,

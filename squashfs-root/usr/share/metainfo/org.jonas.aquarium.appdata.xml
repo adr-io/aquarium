@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.jonas.aquarium</id>
+  <name>aquarium</name>
+  <developer_name>Jonas</developer_name>
+  <summary>Datei-Explorer im Liquid-Glass-Design</summary>
+  <description>
+    <p>
+      aquarium ist ein kompakter GTK4-Datei-Explorer mit dunklem
+      Liquid-Glass-Look: Sidebar mit Orten, Pfadleiste, Toolbar und
+      Detailansicht (Name, Typ, Größe).
+    </p>
+  </description>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <url type="homepage">https://github.com/adr-io/aquarium</url>
+  <launchable type="desktop-id">org.jonas.aquarium.desktop</launchable>
+  <releases>
+    <release version="1.4.0" date="2026-12-03"/>
+  </releases>
+</component>

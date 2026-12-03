@@ -319,6 +319,18 @@ label {
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.60);
 }
 
+/* Statusleiste: dezente Zählung unten */
+box#statusbar {
+    background: rgba(255, 255, 255, 0.05);
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 3px 14px;
+    font-size: 11px;
+}
+
+box#statusbar label {
+    color: rgba(238, 246, 255, 0.75);
+}
+
 /* Allgemeine Buttons: Wassertropfen */
 button {
     background: rgba(255, 255, 255, 0.10);

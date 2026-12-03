@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0e121e"/>
+      <stop offset="100%" stop-color="#060a12"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3fd0ff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#3fd0ff" stop-opacity="0.10"/>
+    </linearGradient>
+    <linearGradient id="fish" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ff8ad8"/>
+      <stop offset="100%" stop-color="#ff6bb3"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="60%" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded-square glass tank -->
+  <rect x="32" y="32" width="448" height="448" rx="112" fill="url(#bg)"
+        stroke="#3fd0ff" stroke-opacity="0.55" stroke-width="10"/>
+
+  <!-- Water level -->
+  <path d="M32 200 H480 V368 Q480 480 368 480 H144 Q32 480 32 368 Z" fill="url(#water)"/>
+
+  <!-- Seabed -->
+  <path d="M32 412 Q140 372 260 408 T480 400 V368 Q480 480 368 480 H144 Q32 480 32 368 Z"
+        fill="#1a5f8a" fill-opacity="0.6"/>
+
+  <!-- Fish (glass pink) -->
+  <g transform="translate(150 288) rotate(-8)">
+    <path d="M0 0 L110 34 L200 0 L110 -34 Z" fill="url(#fish)" fill-opacity="0.95"/>
+    <ellipse cx="88" cy="0" rx="70" ry="36" fill="url(#fish)" fill-opacity="0.95"/>
+    <circle cx="128" cy="-10" r="7" fill="#ffffff" fill-opacity="0.95"/>
+    <circle cx="127" cy="-10" r="3.5" fill="#101830"/>
+    <!-- fin -->
+    <path d="M70 -30 Q80 -66 116 -54 Q96 -34 88 -28 Z" fill="#ffd7f1" fill-opacity="0.9"/>
+  </g>
+
+  <!-- Bubbles -->
+  <circle cx="118" cy="352" r="12" fill="#ffffff" fill-opacity="0.30"/>
+  <circle cx="96"  cy="316" r="8"  fill="#ffffff" fill-opacity="0.22"/>
+  <circle cx="140" cy="286" r="6"  fill="#ffffff" fill-opacity="0.20"/>
+  <circle cx="360" cy="180" r="9"  fill="#ffffff" fill-opacity="0.16"/>
+  <circle cx="392" cy="230" r="6"  fill="#ffffff" fill-opacity="0.14"/>
+
+  <!-- Seaweed -->
+  <path d="M110 430 Q92 400 112 366 Q130 400 118 432 Z" fill="#2fae7d" fill-opacity="0.75"/>
+  <path d="M150 438 Q168 404 148 372 Q126 406 142 440 Z" fill="#27996d" fill-opacity="0.7"/>
+
+  <!-- Glass shine -->
+  <path d="M96 96 Q96 72 120 72 H392 Q416 72 416 96 L416 140 Q260 220 96 140 Z"
+        fill="url(#shine)"/>
+</svg>

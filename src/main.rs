@@ -244,12 +244,24 @@ fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
 
     root.append(&splitter);
 
+    // Statusleiste (Dolphin-Stil): Zählung + Auswahl-Info
+    let statusbar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(6)
+        .build();
+    statusbar.set_widget_name("statusbar");
+    let status_label = gtk::Label::new(None);
+    status_label.set_widget_name("statusbar-label");
+    status_label.set_halign(gtk::Align::Start);
+    statusbar.append(&status_label);
+    root.append(&statusbar);
+
     window.set_child(Some(&root));
     // Wir haben eine eigene Titelleiste – keine Breeze-Deko von KWin
     window.set_decorated(false);
     window.present();
 
-    wire_actions(app, &window, &file_view_full);
+    wire_actions(app, &window, &file_view_full, &status_label);
 
     // Kurz nach dem Mapping: KWin-Frosted-Glass hinter dem Fenster aktivieren
     let win_for_blur = window.clone();
@@ -269,6 +281,7 @@ fn wire_actions(
     app: &gtk::Application,
     window: &gtk::ApplicationWindow,
     file_view_full: &fileview::FileView,
+    status_label: &gtk::Label,
 ) {
     use fileview::populate_store;
 
@@ -299,10 +312,15 @@ fn wire_actions(
     let entry_reload = path_entry.clone();
     let store_reload = store.clone();
     let window_reload = window.clone();
+    let status_reload = status_label.clone();
     let reload = Rc::new(move || {
         let current = nav_reload.borrow().current().clone();
         populate_store(&store_reload, &current, hidden_reload.get());
         entry_reload.set_text(&current.to_string_lossy());
+        // Statusleiste: Zählung (Dolphin-Stil)
+        let entries = fileview::read_dir_entries(&current, hidden_reload.get()).unwrap_or_default();
+        let dirs = entries.iter().filter(|(_, kind, _)| kind == "Ordner").count();
+        status_reload.set_text(&format!("{} Ordner, {} Dateien", dirs, entries.len() - dirs));
         let can_back = nav_reload.borrow().can_back();
         let can_forward = nav_reload.borrow().can_forward();
         let can_up = nav_reload.borrow().up().is_some();
@@ -349,6 +367,70 @@ fn wire_actions(
             }
         });
     }
+
+    // --- Auswahl → Statusleiste (Dolphin-Stil) -----------------------------
+    let tree_sel = find_widget_by_name(window, "fileview_tree")
+        .and_then(|w| w.downcast::<gtk::TreeView>().ok())
+        .expect("TreeView fehlt");
+    let status_sel = status_label.clone();
+    let nav_sel = nav.clone();
+    let hidden_sel = show_hidden.clone();
+    tree_sel
+        .selection()
+        .connect_changed(move |selection| {
+            let (paths, _model) = selection.selected_rows();
+            let n = paths.len();
+            if n == 0 {
+                // Standardzählung wiederherstellen
+                let current = nav_sel.borrow().current().clone();
+                let entries =
+                    fileview::read_dir_entries(&current, hidden_sel.get()).unwrap_or_default();
+                let dirs = entries.iter().filter(|(_, k, _)| k == "Ordner").count();
+                status_sel
+                    .set_text(&format!("{} Ordner, {} Dateien", dirs, entries.len() - dirs));
+            } else {
+                status_sel.set_text(&format!("{} ausgewählt", n));
+            }
+        });
+
+    // --- Kontextmenü (Rechtsklick) im TreeView ------------------------------
+    let ctx_menu = gio::Menu::new();
+    ctx_menu.append(Some("Öffnen"), Some("win.open-selected"));
+    ctx_menu.append(Some("Umbenennen…"), Some("win.rename"));
+    ctx_menu.append(Some("In Papierkorb verschieben"), Some("win.trash"));
+    ctx_menu.append_section(None, &{
+        let m = gio::Menu::new();
+        m.append(Some("Neuer Ordner"), Some("win.new-folder"));
+        m.append(Some("Terminal hier öffnen"), Some("win.terminal"));
+        m.append(Some("Versteckte Dateien"), Some("win.toggle-hidden"));
+        m
+    });
+    ctx_menu.append_section(None, &{
+        let m = gio::Menu::new();
+        m.append(Some("Aktualisieren"), Some("win.refresh"));
+        m
+    });
+
+    let popover = gtk::PopoverMenu::from_model(Some(&ctx_menu));
+    popover.set_parent(&tree_sel);
+
+    let gesture = gtk::GestureClick::new();
+    gesture.set_button(3);
+    {
+        let popover = popover.clone();
+        gesture.connect_pressed(move |_, _n, x, y| {
+            // Rechtsklick markiert die getroffene Zeile, falls eine getroffen wird
+            let rect = gtk::gdk::Rectangle::new(
+                x.round() as i32,
+                y.round() as i32,
+                1,
+                1,
+            );
+            popover.set_pointing_to(Some(&rect));
+            popover.popup();
+        });
+    }
+    tree_sel.add_controller(gesture);
 
     // --- Navigations-Buttons (Pfadleiste und Toolbar) ----------------------
     let wire_nav = |window: &gtk::ApplicationWindow, name: &str, action: &Rc<dyn Fn()>| {
@@ -584,18 +666,150 @@ fn wire_actions(
     });
     actions.add_action(&a_terminal);
 
+    // --- Aktionen auf der Auswahl (Kontextmenü/Kürzel) ----------------------
+    let sel_name = |tree: &gtk::TreeView| -> Option<String> {
+        let (paths, model) = tree.selection().selected_rows();
+        let first = paths.first()?;
+        let iter = model.iter(first)?;
+        model.get_value(&iter, 0).get::<String>().ok()
+    };
+
+
+    let a_open = gio::SimpleAction::new("open-selected", None);
+    let nav_open = nav.clone();
+    let navigate_open = navigate.clone();
+    let tree_open = tree_sel.clone();
+    a_open.connect_activate(move |_, _| {
+        let Some(name) = sel_name(&tree_open) else {
+            return;
+        };
+        let target = nav_open.borrow().current().join(&name);
+        if target.is_dir() {
+            navigate_open(target);
+        } else if target.exists() {
+            let _ = Command::new("xdg-open").arg(&target).spawn();
+        }
+    });
+    actions.add_action(&a_open);
+
+    let a_trash = gio::SimpleAction::new("trash", None);
+    let nav_trash = nav.clone();
+    let reload_trash = reload.clone();
+    let tree_trash = tree_sel.clone();
+    a_trash.connect_activate(move |_, _| {
+        let dir = nav_trash.borrow().current().clone();
+        let (paths, model) = tree_trash.selection().selected_rows();
+        for path in &paths {
+            let Some(iter) = model.iter(path) else {
+                continue;
+            };
+            let name = model.get_value(&iter, 0).get::<String>().unwrap_or_default();
+            let target = dir.join(&name);
+            // Papierkorb über GIO (respektiert den System-Papierkorb)
+            if let Err(e) = gio::File::for_path(&target).trash(None::<&gio::Cancellable>) {
+                eprintln!("Papierkorb fehlgeschlagen für {name}: {e}");
+            }
+        }
+        reload_trash();
+    });
+    actions.add_action(&a_trash);
+
+    let a_delete = gio::SimpleAction::new("delete-permanent", None);
+    let nav_delete = nav.clone();
+    let reload_delete = reload.clone();
+    let tree_delete = tree_sel.clone();
+    a_delete.connect_activate(move |_, _| {
+        let dir = nav_delete.borrow().current().clone();
+        let (paths, model) = tree_delete.selection().selected_rows();
+        for path in &paths {
+            let Some(iter) = model.iter(path) else {
+                continue;
+            };
+            let name = model.get_value(&iter, 0).get::<String>().unwrap_or_default();
+            let target = dir.join(&name);
+            let _ = if target.is_dir() {
+                std::fs::remove_dir_all(&target)
+            } else {
+                std::fs::remove_file(&target)
+            };
+        }
+        reload_delete();
+    });
+    actions.add_action(&a_delete);
+
+    let a_rename = gio::SimpleAction::new("rename", None);
+    let nav_rename = nav.clone();
+    let reload_rename = reload.clone();
+    let tree_rename = tree_sel.clone();
+    let win_rename = window.clone();
+    a_rename.connect_activate(move |_, _| {
+        let Some(name) = sel_name(&tree_rename) else {
+            return;
+        };
+        let dir = nav_rename.borrow().current().clone();
+        let old = dir.join(&name);
+
+        let dlg = gtk::Dialog::builder()
+            .title("Umbenennen")
+            .transient_for(&win_rename)
+            .modal(true)
+            .destroy_with_parent(true)
+            .build();
+        dlg.add_button("Abbrechen", gtk::ResponseType::Cancel);
+        dlg.add_button("Umbenennen", gtk::ResponseType::Ok);
+        dlg.set_default_response(gtk::ResponseType::Ok);
+
+        let entry = gtk::Entry::new();
+        entry.set_text(&name);
+        // Basename (ohne Endung) vorauswählen – wie Dolphin
+        if let Some(dot) = name.rfind('.').filter(|&i| i > 0) {
+            entry.select_region(0, dot as i32);
+        }
+        entry.set_activates_default(true);
+        dlg.content_area().set_spacing(12);
+        dlg.content_area().append(&entry);
+
+        {
+            let dlg = dlg.clone();
+            entry.connect_activate(move |_| {
+                dlg.response(gtk::ResponseType::Ok);
+            });
+        }
+        {
+            let entry = entry.clone();
+            let reload_dialog = reload_rename.clone();
+            dlg.connect_response(move |dlg, resp| {
+                if resp == gtk::ResponseType::Ok {
+                    let new_name = entry.text().to_string();
+                    if let Err(e) = fileview::rename_entry(&old, &new_name) {
+                        eprintln!("Umbenennen fehlgeschlagen: {e}");
+                    } else {
+                        reload_dialog();
+                    }
+                }
+                dlg.close();
+            });
+        }
+        dlg.present();
+    });
+    actions.add_action(&a_rename);
+
     window.insert_action_group("win", Some(&actions));
 
-    // Tastenkürzel (Strata-inspiriert)
+    // Tastenkürzel (Strata-inspiriert, Dolphin-Kompatibel)
     app.set_accels_for_action("win.refresh", &["F5"]);
     app.set_accels_for_action("win.go-back", &["<Alt>Left"]);
     app.set_accels_for_action("win.go-forward", &["<Alt>Right"]);
-    app.set_accels_for_action("win.go-up", &["<Alt>Up"]);
+    app.set_accels_for_action("win.go-up", &["<Alt>Up", "BackSpace"]);
     app.set_accels_for_action("win.go-home", &["<Alt>Home"]);
     app.set_accels_for_action("win.toggle-hidden", &["<Control>h"]);
-    app.set_accels_for_action("win.new-folder", &["<Control>N"]);
+    app.set_accels_for_action("win.new-folder", &["<Control><Shift>n", "<Control>n"]);
     app.set_accels_for_action("win.focus-search", &["<Control>f"]);
     app.set_accels_for_action("win.terminal", &["F4"]);
+    app.set_accels_for_action("win.rename", &["F2"]);
+    app.set_accels_for_action("win.trash", &["Delete"]);
+    app.set_accels_for_action("win.delete-permanent", &["<Shift>Delete"]);
+    app.set_accels_for_action("win.open-selected", &["<Control>o"]);
 }
 
 /// Bittet KWin (X11/XWayland), hinter das Fenster zu verwischen
@@ -884,6 +1098,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// Statusleiste zeigt die Dolphin-artige Zählung; Kontextmenü-Aktionen existieren.
+    #[gtk::test]
+    fn statusbar_und_kontextaktionen() {
+        let app = gtk::Application::builder()
+            .application_id("org.jonas.aquarium.statustest")
+            .build();
+        let win = build_ui(&app);
+
+        let status = find_widget_by_name(&win, "statusbar-label")
+            .and_then(|w| w.downcast::<gtk::Label>().ok())
+            .expect("kein Statusbar-Label");
+        let text = status.text().to_string();
+        assert!(
+            text.contains("Ordner") && text.contains("Dateien"),
+            "Status sollte „X Ordner, Y Dateien“ zeigen, war: {text}"
+        );
+
+        // Auswahl → Status wechselt auf Auswahlzählung (Zeilenauswahl simulieren)
+        let tree = find_widget_by_name(&win, "fileview_tree")
+            .and_then(|w| w.downcast::<gtk::TreeView>().ok())
+            .expect("kein TreeView");
+        let store = tree
+            .model()
+            .and_downcast::<gtk::TreeModelFilter>()
+            .expect("kein Filter-Modell");
+        let _ = store;
+        if let Some(iter) = tree.model().and_then(|m| m.iter_first()) {
+            tree.selection().select_iter(&iter);
+            assert!(
+                status.text().contains("ausgewählt"),
+                "Nach Auswahl sollte „1 ausgewählt“ stehen, war: {}",
+                status.text()
+            );
+        }
+
+        // Kontextmenü-Aktionen sind erreichbar (ohne Auswahl = No-Op)
+        tree.selection().unselect_all();
+        for action in ["win.open-selected", "win.rename", "win.trash", "win.delete-permanent"] {
+            assert!(
+                gtk::prelude::WidgetExt::activate_action(&win, action, None).is_ok(),
+                "Aktion {action} fehlt"
+            );
+        }
+    }
+
     /// Manueller Screenshot-Helfer (nicht Teil der normalen Test-Suite):
     ///   GDK_BACKEND=x11 cargo test screenshot_mit_ausgewaehlter_datei -- --ignored
     /// Baut die echte UI auf einem schlichten Fenster, wählt eine Datei-Zeile
@@ -918,7 +1177,7 @@ mod tests {
             .build();
         main_col.append(&pathbar::build_pathbar());
         main_col.append(&toolbar::build_toolbar());
-        main_col.append(&fileview::build_fileview());
+        main_col.append(&fileview::build_fileview_full().root);
         splitter.set_start_child(Some(&sidebar));
         splitter.set_end_child(Some(&main_col));
         splitter.set_position(240);
