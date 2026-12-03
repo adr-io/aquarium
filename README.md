@@ -54,5 +54,20 @@ Details: [packaging/UPDATES.md](packaging/UPDATES.md).
 ## Hinweise
 
 - Unter **KDE Wayland** aktiviert KWin den Blur automatisch für transparente
-  Fenster; unter **X11/XWayland** setzt aquarium die Blur-Region selbst.
+  Fenster; unter **X11/XWayland** setzt aquarium die Blur-Region selbst
+  (`_KDE_NET_WM_BLUR_BEHIND_REGION`).
 - Das Design lebt im CSS in [`src/ui/styles.rs`](src/ui/styles.rs).
+
+### Noch mehr „Wassertropfen": echte Refraktion mit ForceBlur
+
+Für die volle Liquid-Glass-Refraktion (Linsen-Brechung, Chromatik) gibt es das
+Community-Plugin
+[kwin-effects-forceblur](https://github.com/taj-ny/kwin-effects-forceblur)
+(„Light Glass"-Modus). Es braucht Root-Rechte zum Installieren:
+
+```bash
+./packaging/install-forceblur.sh   # baut + installiert + erklärt die Einrichtung
+```
+
+aquarium funktioniert auch ohne – dann kommt der klassische KWin-Blur zum
+Einsatz (siehe Screenshots oben).
