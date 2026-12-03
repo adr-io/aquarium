@@ -1,9 +1,6 @@
 use gtk4 as gtk;
 use gtk::prelude::*;
-use gtk::{
-    Align, Box as GtkBox, CellRendererText, ListStore, Orientation, ScrolledWindow, TreeIter,
-    TreeView, TreeViewColumn,
-};
+use gtk::{Align, CellRendererText, ListStore, Orientation, ScrolledWindow, TreeView, TreeViewColumn};
 
 pub fn build_fileview() -> gtk::Box {
     let col = gtk::Box::builder()

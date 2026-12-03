@@ -1,70 +1,75 @@
 use gtk4 as gtk;
 use gtk::{CssProvider, gdk};
 
-/// Wende das Liquid Glass Theme (LinkVegas Explorer-Style + Apple Liquid Glass) an.
+/// Wende das Liquid Glass Theme an: fast durchsichtig, Wassertropfen-Linsen
+/// (Apple Liquid Glass). Echtes Backdrop-Blurring liefert KWin über
+/// _KDE_NET_WM_BLUR_BEHIND_REGION (siehe main.rs::enable_kde_blur).
 pub fn apply_liquid_glass_css() {
     let css = r#"
 /* ============================================================
-   aquarium — Liquid Glass
-   Zieloptik: LinkVegas Liquid Glass Explorer Style (Windows 11)
-   + Apple Liquid Glass (iOS 26 / macOS Tahoe)
-   - Dunkle, tief transluzente Basis
-   - Runde Tabs, Adressleiste, Suchfeld
-   - Glass-Buttons mit dünnen Cyan/Magenta/Grün-Rahmen
-   - Kompakte Kopfzeile, dunklere Sidebar am Rand
-   - Specular Highlights & Frosted Glass
+   aquarium — Liquid Glass (Wassertropfen)
+   - Fenster fast ganz durchsichtig (alpha ~0.05)
+   - KWin blur macht den Hintergrund milchig
+   - Elemente wie Tropfen: transparenter Kern, helle Ränder,
+     specular Highlight oben, Refraktions-Kante unten
    ============================================================ */
 
-/* Root-Fenster: dunkles, transluzentes Glas mit starkem Rand */
+/* Root-Fenster: hauchdünne Glaslinse */
 window {
-    background-color: rgba(14, 18, 30, 0.86);
-    border: 1px solid rgba(63, 208, 255, 0.40);
-    border-radius: 26px;
-    box-shadow: 0 32px 96px rgba(0, 0, 0, 0.64);
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    border-radius: 30px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-/* Sidebar: dunkler, läuft an den Kanten entlang, abgetrennt */
+/* Sidebar: klare Scheibe, nur Kante sichtbar */
 sidebar, box#sidebar {
-    background: linear-gradient(
-        180deg,
-        rgba(10, 14, 24, 0.94) 0%,
-        rgba(6, 10, 18, 0.98) 100%
-    );
+    background: rgba(255, 255, 255, 0.035);
     border: none;
-    border-right: 1px solid rgba(63, 208, 255, 0.30);
-    border-top-left-radius: 24px;
-    border-bottom-left-radius: 24px;
-    color: #cfe6f5;
+    border-right: 1px solid rgba(255, 255, 255, 0.16);
+    border-top-left-radius: 28px;
+    border-bottom-left-radius: 28px;
+    color: #eef6ff;
     font-size: 12px;
     padding: 12px 8px;
 }
 
-sidebar button, sidebar row, sidebar listbox row {
+/* Adwaita macht List/ScrolledWindow opak – für Glas durchsichtig schalten.
+   Höhere Spezifität, damit die Theme-Regeln (list.view o. ä.) verlieren. */
+list, listview, listbox, scrolledwindow, viewport,
+list.places-list, listview#fileview_list,
+scrolledwindow.sidebar-scroll, scrolledwindow#fileview_scroll {
     background: transparent;
     border: none;
+}
+
+/* Achtung: Element-Selektoren matchen GTK-CSS-Node-Namen (box, row, …),
+   nicht set_widget_name() – daher #ID/Klassen-Selektoren verwenden! */
+box#sidebar row.place-row {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.10);
     border-radius: 11px;
-    color: #cfe6f5;
+    color: #eef6ff;
     padding: 9px 14px;
     margin: 3px 6px;
     min-height: 38px;
 }
 
-sidebar button:hover, sidebar row:hover, sidebar listbox row:hover {
-    background: rgba(63, 208, 255, 0.16);
+box#sidebar row.place-row:hover {
+    background: rgba(255, 255, 255, 0.12);
     color: #ffffff;
-    border: 1px solid rgba(63, 208, 255, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.40);
 }
 
-sidebar button:checked, sidebar row:selected, sidebar listbox row:selected {
-    background: rgba(63, 208, 255, 0.30);
+box#sidebar row.place-row:selected {
+    background: rgba(120, 214, 255, 0.20);
     color: #ffffff;
-    border: 1px solid rgba(63, 208, 255, 0.72);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(160, 228, 255, 0.65);
 }
 
 /* Sidebar-Header */
 sidebar label#sidebar-header {
-    color: #9db6cc;
+    color: rgba(238, 246, 255, 0.62);
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.6px;
@@ -72,97 +77,91 @@ sidebar label#sidebar-header {
     margin-bottom: 8px;
 }
 
-/* Kopfbereich (Custom Title Bar): kompakt, Glas */
+/* Kopfbereich (Custom Title Bar): durchsichtig */
 box#titlebar {
-    background: rgba(0, 0, 0, 0.00);
-    border-bottom-left-radius: 24px;
-    border-bottom-right-radius: 24px;
+    background: transparent;
+    border-radius: 24px;
     margin-top: 8px;
     padding: 6px 14px;
 }
 
+/* Fenster-Buttons: runde Tropfen */
 box#titlebar button#winbtn {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 10px;
-    color: #9db6cc;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 17px;
+    color: #eef6ff;
     min-width: 34px;
     min-height: 34px;
     font-weight: bold;
     font-size: 13px;
+    transition: all 120ms ease-out;
 }
 
 box#titlebar button#winbtn:hover {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.16);
     color: #ffffff;
-    border-color: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.50);
 }
 
 box#titlebar button#winclose:hover {
-    background: rgba(208, 107, 255, 0.28);
-    border-color: rgba(208, 107, 255, 0.52);
+    background: rgba(255, 110, 190, 0.30);
+    border-color: rgba(255, 130, 205, 0.65);
     color: #ffffff;
 }
 
 box#titlebar button#winmin:hover {
-    background: rgba(125, 255, 192, 0.28);
-    border-color: rgba(125, 255, 192, 0.52);
+    background: rgba(140, 255, 205, 0.28);
+    border-color: rgba(160, 255, 220, 0.62);
     color: #ffffff;
 }
 
 box#titlebar button#winmax:hover {
-    background: rgba(63, 208, 255, 0.28);
-    border-color: rgba(63, 208, 255, 0.52);
+    background: rgba(120, 214, 255, 0.30);
+    border-color: rgba(150, 228, 255, 0.64);
     color: #ffffff;
 }
 
-/* Specular-Highlight-Kante oben (Apple Liquid Glass):
-   GTK kennt kein ::border-Pseudoelement – der obere Rand kommt
-   über die Fensterkante (window border) zustande. */
-
-/* Pfadleiste: rund, glasig, kompakt */
+/* Pfadleiste: Tropfen-Pill, nur Rand + Highlight */
 entry#pathbar {
-    background: rgba(16, 24, 44, 0.60);
-    border: 1px solid rgba(63, 208, 255, 0.42);
-    border-radius: 13px;
-    color: #eaf8ff;
-    padding: 5px 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 17px;
+    color: #f4faff;
+    padding: 5px 14px;
     font-size: 12px;
     margin: 8px 10px 4px 10px;
     min-height: 32px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
 }
 
 entry#pathbar:focus {
-    border: 1.5px solid rgba(63, 208, 255, 0.88);
-    background: rgba(22, 36, 64, 0.70);
+    border: 1.5px solid rgba(150, 228, 255, 0.85);
+    background: rgba(255, 255, 255, 0.10);
 }
 
-/* Navigations-Buttons in der Pfadleiste */
-entry#pathbar button.nav-btn {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 10px;
-    color: #cfe6f5;
-    min-width: 34px;
-    min-height: 32px;
+/* Nav-Buttons (Geschwister der Entry, daher über die Bar ansprechen) */
+box#pathbar-row button.nav-btn {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    border-radius: 16px;
+    color: #eef6ff;
+    min-width: 32px;
+    min-height: 30px;
     padding: 4px;
 }
 
-entry#pathbar button.nav-btn:hover {
-    background: rgba(63, 208, 255, 0.26);
-    border-color: rgba(63, 208, 255, 0.55);
+box#pathbar-row button.nav-btn:hover {
+    background: rgba(120, 214, 255, 0.24);
+    border-color: rgba(150, 228, 255, 0.55);
     color: #ffffff;
 }
 
-/* Toolbar: kompakt, Glas, Navigation-Buttons rund */
+/* Toolbar: hauchdünne Glasscheibe */
 box#toolbar {
-    background: linear-gradient(
-        180deg,
-        rgba(20, 32, 56, 0.52) 0%,
-        rgba(12, 20, 40, 0.66) 100%
-    );
-    border: 1px solid rgba(63, 208, 255, 0.30);
-    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 20px;
     margin: 4px 10px 0 10px;
     padding: 5px 10px;
     min-height: 40px;
@@ -170,45 +169,46 @@ box#toolbar {
 
 box#toolbar button {
     background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    border-radius: 10px;
-    color: #cfe6f5;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 16px;
+    color: #eef6ff;
     padding: 4px 12px;
     min-height: 30px;
     font-size: 11px;
     font-weight: 500;
+    transition: all 120ms ease-out;
 }
 
 box#toolbar button:hover {
-    background: rgba(63, 208, 255, 0.26);
-    border-color: rgba(63, 208, 255, 0.58);
+    background: rgba(120, 214, 255, 0.24);
+    border-color: rgba(150, 228, 255, 0.58);
     color: #ffffff;
 }
 
 box#toolbar button:active {
-    background: rgba(208, 107, 255, 0.30);
-    border-color: rgba(208, 107, 255, 0.72);
+    background: rgba(255, 130, 205, 0.30);
+    border-color: rgba(255, 150, 220, 0.70);
     color: #ffffff;
 }
 
-/* Dateiansicht: frosted, halbtransparenter Hintergrund */
+/* Dateiansicht: komplett offen, nur Zeilen als Tropfen */
 scrolledwindow#fileview_scroll {
-    background: rgba(6, 10, 18, 0.42);
+    background: transparent;
     border: none;
     border-radius: 0;
 }
 
 box#fileview {
-    background: rgba(10, 16, 28, 0.48);
+    background: transparent;
     border: none;
-    border-radius: 16px;
+    border-radius: 20px;
     margin: 0 10px 10px 10px;
 }
 
 treeview#fileview_tree, listview#fileview_list {
     background: transparent;
     border: none;
-    color: #eaf8ff;
+    color: #f4faff;
     font-size: 12px;
     padding: 0;
     margin: 0;
@@ -217,113 +217,101 @@ treeview#fileview_tree, listview#fileview_list {
 treeview#fileview_tree row, listview#fileview_list row {
     background: transparent;
     border: none;
-    border-radius: 9px;
+    border-radius: 12px;
     margin: 2px 5px;
     padding: 7px 11px;
-    color: #eaf8ff;
+    color: #f4faff;
 }
 
 treeview#fileview_tree row:hover, listview#fileview_list row:hover {
-    background: rgba(125, 255, 192, 0.12);
-    border: 1px solid rgba(125, 255, 192, 0.32);
+    background: rgba(255, 255, 255, 0.11);
+    border: 1px solid rgba(255, 255, 255, 0.30);
     color: #ffffff;
 }
 
-treeview#fileview_tree row:selected, listview#fileview_list row:selected {
-    background: rgba(63, 208, 255, 0.26);
-    border: 1px solid rgba(63, 208, 255, 0.62);
+/* TreeView-Zeilen sind keine Widgets – Selektion erscheint am treeview-Node */
+treeview#fileview_tree:selected,
+treeview#fileview_tree row:selected,
+treeview#fileview_tree:selected:focus,
+listview#fileview_list row:selected {
+    background: rgba(120, 214, 255, 0.22);
+    border: 1px solid rgba(150, 228, 255, 0.62);
     color: #ffffff;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* Spaltenköpfe: dezent, dunkel */
+/* Spaltenköpfe: unsichtbar, nur Schrift */
 treeview#fileview_tree column header, listview#fileview_list column header {
-    background: rgba(18, 30, 54, 0.50);
-    color: #9db6cc;
+    background: transparent;
+    color: rgba(238, 246, 255, 0.65);
     border: none;
-    border-bottom: 1px solid rgba(63, 208, 255, 0.22);
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.4px;
     padding: 6px 9px;
 }
 
-/* Scrollbars: sehr dezent */
+/* Scrollbars: hauchzart */
 scrollbar {
     background: transparent;
+    border: none;
+    border-radius: 6px;
+}
+
+scrollbar slider {
+    background: rgba(255, 255, 255, 0.22);
     border: none;
     border-radius: 6px;
     min-width: 10px;
     min-height: 10px;
 }
 
-scrollbar slider {
-    background: rgba(63, 208, 255, 0.22);
-    border: 1px solid rgba(63, 208, 255, 0.38);
-    border-radius: 6px;
-}
-
 scrollbar slider:hover {
-    background: rgba(63, 208, 255, 0.40);
+    background: rgba(255, 255, 255, 0.40);
 }
 
-/* Statuszeige dezent */
-box#statusbar, label#statusbar {
-    background: rgba(6, 10, 18, 0.38);
-    color: #9db6cc;
-    border-top: 1px solid rgba(63, 208, 255, 0.16);
-    font-size: 11px;
-    padding: 3px 10px;
-    margin-top: 0;
+/* Lesbarkeit: dezenter Text-Schatten überall */
+label {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* Allgemeine Buttons (glass) */
+/* Allgemeine Buttons: Wassertropfen */
 button {
-    background: linear-gradient(
-        to bottom,
-        rgba(255, 255, 255, 0.10),
-        rgba(255, 255, 255, 0.03)
-    );
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 10px;
-    color: #eaf8ff;
+    background: rgba(255, 255, 255, 0.055);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 16px;
+    color: #f4faff;
     padding: 5px 14px;
     font-size: 12px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transition: all 120ms ease-out;
 }
 
 button:hover {
-    background: rgba(63, 208, 255, 0.28);
-    border: 1px solid rgba(63, 208, 255, 0.60);
+    background: rgba(120, 214, 255, 0.26);
+    border: 1px solid rgba(150, 228, 255, 0.60);
     color: #ffffff;
 }
 
 button:active {
-    background: rgba(208, 107, 255, 0.33);
-    border: 1px solid rgba(208, 107, 255, 0.75);
+    background: rgba(255, 130, 205, 0.32);
+    border: 1px solid rgba(255, 150, 220, 0.72);
     color: #ffffff;
 }
 
 /* Tooltip */
 tooltip {
-    background: rgba(6, 10, 18, 0.94);
-    color: #eaf8ff;
-    border: 1px solid rgba(63, 208, 255, 0.52);
-    border-radius: 8px;
+    background: rgba(10, 14, 22, 0.85);
+    color: #f4faff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
     padding: 6px 10px;
     font-size: 11px;
-}
-
-/* Tabs-ähnliche runden Elemente */
-tab, box.tab {
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(63, 208, 255, 0.25);
 }
 
 "#;
     let provider = CssProvider::new();
     let _ = provider.load_from_data(css);
-    let display = gtk::gdk::Display::default().expect("Display");
+    let display = gdk::Display::default().expect("Display");
     gtk::style_context_add_provider_for_display(
         &display,
         &provider,
