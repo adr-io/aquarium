@@ -75,3 +75,109 @@ pub fn build_sidebar() -> gtk::Box {
     col.append(&scrolled);
     col
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ERWARTETE_ORTE: &[&str] = &[
+        "Startordner",
+        "Dokumente",
+        "Downloads",
+        "Bilder",
+        "Desktop",
+        "Videos",
+        "Musik",
+    ];
+
+    #[gtk::test]
+    fn sidebar_hat_widget_name_und_mindestbreite() {
+
+        let sidebar = build_sidebar();
+
+        assert_eq!(sidebar.widget_name().as_str(), "sidebar");
+        assert_eq!(sidebar.orientation(), Orientation::Vertical);
+        let (width, _) = sidebar.size_request();
+        assert_eq!(width, 250);
+    }
+
+    #[gtk::test]
+    fn liste_enthaelt_alle_orte() {
+
+        let sidebar = build_sidebar();
+
+        // ScrolledWindow ist das zweite Kind der Sidebar
+        let scrolled = sidebar
+            .first_child()
+            .and_then(|c| c.next_sibling())
+            .and_then(|c| c.downcast::<ScrolledWindow>().ok())
+            .expect("ScrolledWindow fehlt in der Sidebar");
+
+        let list = scrolled
+            .child()
+            // ScrolledWindow packt das Kind automatisch in einen Viewport
+            .and_then(|v| v.downcast::<gtk::Viewport>().ok())
+            .and_then(|v| v.child())
+            .and_then(|c| c.downcast::<ListBox>().ok())
+            .expect("ListBox fehlt im ScrolledWindow");
+        assert!(list.has_css_class("places-list"));
+        assert_eq!(
+            list.selection_mode(),
+            gtk::SelectionMode::Single,
+            "Orte sollten einzeln auswählbar sein"
+        );
+
+        let rows: Vec<ListBoxRow> = list
+            .first_child()
+            .and_then(|r| r.downcast::<ListBoxRow>().ok())
+            .map(|first| {
+                let mut rows = vec![first.clone()];
+                let mut current = first;
+                while let Some(next) = current
+                    .next_sibling()
+                    .and_then(|r| r.downcast::<ListBoxRow>().ok())
+                {
+                    rows.push(next.clone());
+                    current = next;
+                }
+                rows
+            })
+            .unwrap_or_default();
+
+        assert_eq!(rows.len(), ERWARTETE_ORTE.len());
+
+        // Jede Zeile besteht aus (Icon, Label) – Label steht am Ende
+        for (i, row) in rows.iter().enumerate() {
+            assert!(row.is_selectable(), "Zeile {} muss auswählbar sein", i);
+            assert!(row.has_css_class("place-row"));
+            let row_box = row
+                .child()
+                .and_then(|c| c.downcast::<GtkBox>().ok())
+                .expect("Zeile ohne inneren Container");
+            let label = row_box
+                .last_child()
+                .and_then(|c| c.downcast::<Label>().ok())
+                .expect("Zeile ohne Label");
+            assert_eq!(
+                label.text(),
+                ERWARTETE_ORTE[i],
+                "Zeile {} hat falschen Ort",
+                i
+            );
+        }
+    }
+
+    #[gtk::test]
+    fn header_zeigt_orte() {
+
+        let sidebar = build_sidebar();
+
+        let header = sidebar
+            .first_child()
+            .and_then(|c| c.downcast::<Label>().ok())
+            .expect("Header-Label fehlt");
+        assert_eq!(header.text(), "Orte");
+        assert_eq!(header.widget_name().as_str(), "sidebar-header");
+        assert!(header.has_css_class("sidebar-header"));
+    }
+}

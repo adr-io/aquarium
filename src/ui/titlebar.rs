@@ -45,3 +45,63 @@ pub fn build_titlebar() -> gtk::Box {
 
     bar
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Zählt die Kinder eines Widgets über first_child/next_child.
+    fn child_count(widget: &impl IsA<gtk::Widget>) -> usize {
+        let mut count = 0;
+        let mut child = widget.first_child();
+        while let Some(c) = child {
+            count += 1;
+            child = c.next_sibling();
+        }
+        count
+    }
+
+    #[gtk::test]
+    fn titlebar_hat_widget_name_und_fuenf_kinder() {
+        let bar = build_titlebar();
+
+        assert_eq!(bar.widget_name().as_str(), "titlebar");
+        assert_eq!(bar.orientation(), gtk::Orientation::Horizontal);
+        assert_eq!(child_count(&bar), 5, "Icon + Titel + 3 Fenster-Buttons");
+    }
+
+    #[gtk::test]
+    fn titlebar_zeigt_titel_aquarium() {
+        let bar = build_titlebar();
+
+        let label = bar
+            .first_child()
+            .and_then(|c| c.next_sibling())
+            .and_then(|c| c.downcast::<gtk::Label>().ok())
+            .expect("zweites Kind sollte der Titel-Label sein");
+        assert_eq!(label.text(), "aquarium");
+        assert!(label.has_css_class("title"));
+    }
+
+    #[gtk::test]
+    fn fenster_buttons_besitzen_namen_und_klasse() {
+        let bar = build_titlebar();
+
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        let mut child = bar.first_child();
+        while let Some(c) = child {
+            child = c.next_sibling();
+            if c.is::<gtk::Button>() {
+                buttons.push(c.downcast::<gtk::Button>().unwrap());
+            }
+        }
+
+        assert_eq!(buttons.len(), 3);
+        let names: Vec<String> = buttons
+            .iter()
+            .map(|b| b.widget_name().to_string())
+            .collect();
+        assert_eq!(names, vec!["winmin", "winmax", "winclose"]);
+        assert!(buttons.iter().all(|b| b.has_css_class("winbtn")));
+    }
+}

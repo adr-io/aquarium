@@ -338,3 +338,15 @@ tab, box.tab {
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    fn liquid_glass_css_laesst_sich_anwenden() {
+
+        // Soll ohne Panik durchlaufen (Display muss vorhanden sein)
+        apply_liquid_glass_css();
+    }
+}
