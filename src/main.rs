@@ -1,11 +1,165 @@
 use gtk4 as gtk;
 use gtk::prelude::*;
+use std::path::PathBuf;
+use std::rc::Rc;
 
 mod ui;
 
 use ui::styles::apply_liquid_glass_css;
+use ui::{fileview, sidebar};
 
-fn build_ui(app: &gtk::Application) {
+// ============================================================
+// Navigationshistorie (pure Logik, unit-testbar)
+// ============================================================
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NavHistory {
+    entries: Vec<PathBuf>,
+    index: usize,
+}
+
+impl NavHistory {
+    fn new(start: PathBuf) -> Self {
+        Self {
+            entries: vec![start],
+            index: 0,
+        }
+    }
+
+    fn current(&self) -> &PathBuf {
+        &self.entries[self.index]
+    }
+
+    /// Neue Position: wirft die Vorwärts-Historie weg (wie Browser-Tabs)
+    fn navigate(&mut self, path: PathBuf) {
+        self.entries.truncate(self.index + 1);
+        self.entries.push(path);
+        self.index += 1;
+    }
+
+    fn back(&mut self) -> Option<PathBuf> {
+        if self.index == 0 {
+            return None;
+        }
+        self.index -= 1;
+        Some(self.entries[self.index].clone())
+    }
+
+    fn forward(&mut self) -> Option<PathBuf> {
+        if self.index + 1 >= self.entries.len() {
+            return None;
+        }
+        self.index += 1;
+        Some(self.entries[self.index].clone())
+    }
+
+    /// Übergeordnetes Verzeichnis, falls vorhanden (nicht bei „/“)
+    fn up(&self) -> Option<PathBuf> {
+        self.current().parent().filter(|p| !p.as_os_str().is_empty()).map(PathBuf::from)
+    }
+
+    fn can_back(&self) -> bool {
+        self.index > 0
+    }
+
+    fn can_forward(&self) -> bool {
+        self.index + 1 < self.entries.len()
+    }
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/"))
+}
+
+/// Ort aus der Sidebar → Pfad; nicht vorhandene XDG-Ordner fallen auf HOME zurück
+fn place_path(place: &str) -> PathBuf {
+    let home = home_dir();
+    let candidates: &[&str] = match place {
+        "Dokumente" => &["Dokumente", "Documents"],
+        "Downloads" => &["Downloads"],
+        "Bilder" => &["Bilder", "Pictures"],
+        "Desktop" => &["Desktop", "Arbeitsfläche"],
+        "Videos" => &["Videos"],
+        "Musik" => &["Musik", "Music"],
+        _ => &[],
+    };
+    for dir in candidates {
+        let p = home.join(dir);
+        if p.is_dir() {
+            return p;
+        }
+    }
+    home
+}
+
+/// Pfad-Eingabe auflösen: „~“ → HOME, relative Pfade relativ zum aktuellen Pfad
+fn expand_path(input: &str, current: &std::path::Path) -> Option<PathBuf> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut path = if trimmed.starts_with('~') {
+        let rest = trimmed.strip_prefix('~').unwrap_or("");
+        let rest = rest.strip_prefix('/').unwrap_or(rest);
+        if rest.is_empty() {
+            home_dir()
+        } else {
+            home_dir().join(rest)
+        }
+    } else if trimmed.starts_with('/') {
+        PathBuf::from(trimmed)
+    } else {
+        current.join(trimmed)
+    };
+    path = clean_path(&path);
+    if path.is_dir() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+/// „..“/„.“ auflösen ohne das Dateisystem zu berühren
+fn clean_path(path: &PathBuf) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Widget per set_widget_name im Fenster-Baum suchen
+fn find_widget_by_name(
+    root: &impl IsA<gtk::Widget>,
+    name: &str,
+) -> Option<gtk::Widget> {
+    if root.widget_name().as_str() == name {
+        return Some(root.clone().upcast());
+    }
+    let mut child = root.first_child();
+    while let Some(c) = child {
+        if let Some(found) = find_widget_by_name(&c, name) {
+            return Some(found);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+fn find_button(window: &gtk::ApplicationWindow, name: &str) -> Option<gtk::Button> {
+    find_widget_by_name(window, name)
+        .and_then(|w| w.downcast::<gtk::Button>().ok())
+}
+
+fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("aquarium")
@@ -56,6 +210,8 @@ fn build_ui(app: &gtk::Application) {
     window.set_decorated(false);
     window.present();
 
+    wire_actions(app, &window);
+
     // Kurz nach dem Mapping: KWin-Frosted-Glass hinter dem Fenster aktivieren
     let win_for_blur = window.clone();
     glib::timeout_add_local_once(
@@ -64,6 +220,189 @@ fn build_ui(app: &gtk::Application) {
             enable_kde_blur(&win_for_blur);
         },
     );
+
+    window
+}
+
+/// Verdrahtet alle Steuerelemente: Fenster-Buttons, Navigation, Sidebar,
+/// Pfad-Eingabe und Datei-Doppelklick.
+fn wire_actions(app: &gtk::Application, window: &gtk::ApplicationWindow) {
+    use fileview::populate_store;
+
+    // --- Handles über den Widget-Baum suchen -----------------------------
+    let path_entry = find_widget_by_name(window, "pathbar")
+        .and_then(|w| w.downcast::<gtk::Entry>().ok())
+        .expect("Pfad-Eingabe fehlt");
+    let store = find_widget_by_name(window, "fileview_tree")
+        .and_then(|w| w.downcast::<gtk::TreeView>().ok())
+        .and_then(|t| t.model())
+        .and_downcast::<gtk::ListStore>()
+        .expect("ListStore fehlt");
+    let places_list = find_widget_by_name(window, "places-list")
+        .and_then(|w| w.downcast::<gtk::ListBox>().ok())
+        .expect("Orte-Liste fehlt");
+
+    // --- Navigationszustand ----------------------------------------------
+    let nav = Rc::new(std::cell::RefCell::new(NavHistory::new(home_dir())));
+
+    // reload(): Verzeichnis laden, Pfadanzeige + Button-Zustände aktualisieren
+    let nav_reload = nav.clone();
+    let entry_reload = path_entry.clone();
+    let store_reload = store.clone();
+    let window_reload = window.clone();
+    let reload = Rc::new(move || {
+        let current = nav_reload.borrow().current().clone();
+        populate_store(&store_reload, &current);
+        entry_reload.set_text(&current.to_string_lossy());
+        let can_back = nav_reload.borrow().can_back();
+        let can_forward = nav_reload.borrow().can_forward();
+        let can_up = nav_reload.borrow().up().is_some();
+        for (name, active) in [
+            ("btn-back", can_back),
+            ("tb-back", can_back),
+            ("btn-fwd", can_forward),
+            ("tb-fwd", can_forward),
+            ("btn-up", can_up),
+            ("tb-up", can_up),
+        ] {
+            if let Some(btn) = find_button(&window_reload, name) {
+                btn.set_sensitive(active);
+            }
+        }
+    });
+
+    // navigate(): Historie erweitern und neu laden
+    let nav_navigate = nav.clone();
+    let reload_navigate = reload.clone();
+    let navigate = Rc::new(move |path: PathBuf| {
+        nav_navigate.borrow_mut().navigate(path);
+        reload_navigate();
+    });
+
+    // --- Fenster-Buttons --------------------------------------------------
+    let win_close = window.clone();
+    if let Some(btn) = find_button(window, "winclose") {
+        btn.connect_clicked(move |_| {
+            win_close.destroy();
+        });
+    }
+    if let Some(btn) = find_button(window, "winmin") {
+        let win = window.clone();
+        btn.connect_clicked(move |_| win.minimize());
+    }
+    if let Some(btn) = find_button(window, "winmax") {
+        let win = window.clone();
+        btn.connect_clicked(move |_| {
+            if win.is_maximized() {
+                win.unmaximize();
+            } else {
+                win.maximize();
+            }
+        });
+    }
+
+    // --- Navigations-Buttons (Pfadleiste und Toolbar) ----------------------
+    let wire_nav = |window: &gtk::ApplicationWindow, name: &str, action: &Rc<dyn Fn()>| {
+        if let Some(btn) = find_button(window, name) {
+            let action = action.clone();
+            btn.connect_clicked(move |_| action());
+        }
+    };
+
+    let nav_back = nav.clone();
+    let reload_back = reload.clone();
+    let go_back: Rc<dyn Fn()> = Rc::new(move || {
+        // Guard-Variante: borrow_mut() muss VOR reload() gedroppt sein,
+        // sonst panikt die RefCell (reload leiht sich nav erneut aus).
+        let previous = nav_back.borrow_mut().back();
+        if previous.is_some() {
+            reload_back();
+        }
+    });
+    let nav_fwd = nav.clone();
+    let reload_fwd = reload.clone();
+    let go_forward: Rc<dyn Fn()> = Rc::new(move || {
+        let next = nav_fwd.borrow_mut().forward();
+        if next.is_some() {
+            reload_fwd();
+        }
+    });
+    let nav_up = nav.clone();
+    let navigate_up = navigate.clone();
+    let go_up: Rc<dyn Fn()> = Rc::new(move || {
+        let parent = nav_up.borrow().up();
+        if let Some(parent) = parent {
+            navigate_up(parent);
+        }
+    });
+    let navigate_home = navigate.clone();
+    let go_home: Rc<dyn Fn()> = Rc::new(move || navigate_home(home_dir()));
+    let reload_refresh = reload.clone();
+    let go_refresh: Rc<dyn Fn()> = Rc::new(move || reload_refresh());
+
+    for name in ["btn-back", "tb-back"] {
+        wire_nav(window, name, &go_back);
+    }
+    for name in ["btn-fwd", "tb-fwd"] {
+        wire_nav(window, name, &go_forward);
+    }
+    for name in ["btn-up", "tb-up"] {
+        wire_nav(window, name, &go_up);
+    }
+    for name in ["btn-home", "tb-home"] {
+        wire_nav(window, name, &go_home);
+    }
+    for name in ["tb-refresh"] {
+        wire_nav(window, name, &go_refresh);
+    }
+
+    // --- Pfad-Eingabe: Enter navigiert ------------------------------------
+    let nav_entry = nav.clone();
+    let navigate_entry = navigate.clone();
+    path_entry.connect_activate(move |entry| {
+        let current = nav_entry.borrow().current().clone();
+        if let Some(path) = expand_path(&entry.text(), &current) {
+            entry.set_text("");
+            navigate_entry(path);
+        }
+    });
+
+    // --- Sidebar: Ort anklicken navigiert ----------------------------------
+    let navigate_places = navigate.clone();
+    places_list.connect_row_activated(move |_list, row| {
+        let index = row.index();
+        if let Some((name, _icon)) = sidebar::PLACES.get(index as usize) {
+            navigate_places(place_path(name));
+        }
+    });
+
+    // --- Dateiansicht: Doppelklick öffnet/navigiert -------------------------
+    let nav_tree = nav.clone();
+    let navigate_tree = navigate.clone();
+    if let Some(tree) = find_widget_by_name(window, "fileview_tree")
+        .and_then(|w| w.downcast::<gtk::TreeView>().ok())
+    {
+        tree.connect_row_activated(move |tree, tree_path, _column| {
+            let model = tree.model().expect("kein Modell");
+            let Some(iter) = model.iter(tree_path) else {
+                return;
+            };
+            let name = model
+                .get_value(&iter, 0)
+                .get::<String>()
+                .unwrap_or_default();
+            let target = nav_tree.borrow().current().join(&name);
+            if target.is_dir() {
+                navigate_tree(target);
+            } else if target.exists() {
+                // Datei mit der Standard-App öffnen
+                let _ = std::process::Command::new("xdg-open").arg(&target).spawn();
+            }
+        });
+    }
+
+    // Startansicht: Home-Verzeichnis laden
+    reload();
 }
 
 /// Bittet KWin (X11/XWayland), hinter das Fenster zu verwischen
@@ -124,7 +463,7 @@ fn main() {
         .build();
 
     app.connect_activate(|app| {
-        build_ui(app);
+        let _ = build_ui(app);
     });
 
     app.run();
@@ -133,6 +472,171 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn navigationshistorie_brause_vor_und_zurueck() {
+        let mut nav = NavHistory::new(home_dir().join("a"));
+        nav.navigate(home_dir().join("b"));
+        nav.navigate(home_dir().join("c"));
+
+        assert_eq!(nav.current(), &home_dir().join("c"));
+        assert!(nav.can_back());
+        assert!(!nav.can_forward());
+
+        assert_eq!(nav.back(), Some(home_dir().join("b")));
+        assert_eq!(nav.current(), &home_dir().join("b"));
+        assert!(nav.can_forward());
+
+        assert_eq!(nav.back(), Some(home_dir().join("a")));
+        assert!(!nav.can_back());
+
+        assert_eq!(nav.forward(), Some(home_dir().join("b")));
+        assert_eq!(nav.current(), &home_dir().join("b"));
+    }
+
+    #[test]
+    fn neue_navigation_wirft_vorwaertshistorie_weg() {
+        let mut nav = NavHistory::new(home_dir().join("a"));
+        nav.navigate(home_dir().join("b"));
+        nav.back();
+        nav.navigate(home_dir().join("z"));
+
+        assert_eq!(nav.current(), &home_dir().join("z"));
+        assert_eq!(nav.entries.len(), 2, "b sollte aus der Historie gefallen sein");
+        assert!(!nav.can_forward());
+    }
+
+    #[test]
+    fn up_geht_zum_elternverzeichnis_und_stoppt_beim_root() {
+        let mut nav = NavHistory::new(home_dir().join("bilder") .join("urlaub"));
+        let elter = nav.up().expect("elter sollte existieren");
+        assert_eq!(elter, home_dir().join("bilder"));
+
+        nav.navigate(elter);
+        assert_eq!(nav.up(), Some(home_dir()));
+
+        nav.navigate(home_dir());
+        assert_eq!(nav.up(), Some(home_dir().parent().unwrap().to_path_buf()));
+    }
+
+    #[test]
+    fn expand_path_loest_tilde_relative_und_unregelmaessige_pfade() {
+        use std::path::Path;
+        // Hermetisch: Temp-Verzeichnis als Basis, „~“ ist immer vorhanden
+        let tmp = std::env::temp_dir().join(format!("aquarium-expand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("unterordner")).unwrap();
+
+        assert_eq!(expand_path("~", Path::new("/tmp")), Some(home_dir()));
+        assert_eq!(
+            expand_path("unterordner", &tmp),
+            Some(tmp.join("unterordner"))
+        );
+        assert_eq!(
+            expand_path("/etc", Path::new("/tmp")),
+            Some(PathBuf::from("/etc"))
+        );
+        // „..“ wird aufgelöst, nicht vorhandene Ziele werden abgelehnt
+        assert_eq!(expand_path("..", &tmp.join("unterordner")), Some(tmp.clone()));
+        assert_eq!(expand_path("gibtsnicht", &tmp), None);
+        assert_eq!(expand_path("", &tmp), None);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Funktions-Test: Baut die echte UI und „klickt“ die Buttons an
+    /// (emit_clicked == echter Klick). Prüft Navigation, Pfadanzeige,
+    /// Historie und Sidebar-Orte.
+    #[gtk::test]
+    fn buttons_navigieren_wirklich() {
+        let app = gtk::Application::builder()
+            .application_id("org.jonas.aquarium.funktionstest")
+            .build();
+        let win = build_ui(&app);
+        let entry = find_widget_by_name(&win, "pathbar")
+            .and_then(|w| w.downcast::<gtk::Entry>().ok())
+            .expect("kein Pfad-Entry");
+        let store = find_widget_by_name(&win, "fileview_tree")
+            .and_then(|w| w.downcast::<gtk::TreeView>().ok())
+            .and_then(|t| t.model())
+            .and_downcast::<gtk::ListStore>()
+            .expect("kein ListStore");
+        let button = |name: &str| {
+            find_button(&win, name).unwrap_or_else(|| panic!("Button {name} fehlt"))
+        };
+
+        // 1. Beim Start ist Home geladen und die Pfadanzeige zeigt ihn
+        assert!(
+            store.iter_n_children(None) > 0,
+            "Home-Verzeichnis sollte beim Start geladen sein"
+        );
+        let home = home_dir();
+        assert_eq!(entry.text(), home.to_string_lossy().as_ref());
+
+        // 2. „Hoch“ → Elternverzeichnis
+        let parent = home.parent().unwrap().to_path_buf();
+        button("btn-up").emit_clicked();
+        assert_eq!(entry.text(), parent.to_string_lossy().as_ref());
+
+        // 3. „Zurück“ → wieder Home
+        button("btn-back").emit_clicked();
+        assert_eq!(entry.text(), home.to_string_lossy().as_ref());
+
+        // 4. „Vorwärts“ → wieder Elternverzeichnis
+        button("btn-fwd").emit_clicked();
+        assert_eq!(entry.text(), parent.to_string_lossy().as_ref());
+
+        // 5. Pfad-Eingabe: „~“ + Enter → Home
+        entry.set_text("~");
+        entry.emit_activate();
+        assert_eq!(entry.text(), home.to_string_lossy().as_ref());
+
+        // 6. Pfad-Eingabe mit ungültigem Ziel: nichts passiert, Text bleibt
+        //    stehen (damit der Nutzer ihn korrigieren kann)
+        entry.set_text("gibtsnicht-xyz");
+        entry.emit_activate();
+        assert_eq!(entry.text(), "gibtsnicht-xyz", "ungültige Eingabe darf nicht weg");
+
+        // 7. Home-Button → Home (von unterwegs)
+        entry.set_text("../");
+        entry.emit_activate();
+        button("btn-home").emit_clicked();
+        assert_eq!(entry.text(), home.to_string_lossy().as_ref());
+
+        // 8. Sidebar-Ort → Ort-Pfad
+        let places = find_widget_by_name(&win, "places-list")
+            .and_then(|w| w.downcast::<gtk::ListBox>().ok())
+            .expect("keine Orte-Liste");
+        if let Some(row) = places.row_at_index(1) {
+            row.emit_activate();
+            let expected = place_path(sidebar::PLACES[1].0);
+            assert_eq!(entry.text(), expected.to_string_lossy().as_ref());
+        }
+
+        // 9. Doppelklick auf einen Ordner navigiert hinein (hermetisch):
+        //    Temp-Verzeichnis mit Unterordner ansteuern, dann Pfad aktivieren
+        let tmp = std::env::temp_dir().join(format!("aquarium-klick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("aaa-ordner")).unwrap();
+        std::fs::write(tmp.join("b.txt"), "x").unwrap();
+
+        entry.set_text(tmp.to_string_lossy().as_ref());
+        entry.emit_activate();
+        assert_eq!(entry.text(), tmp.to_string_lossy().as_ref());
+
+        // Zeile 0 ist „aaa-ordner“ (Ordner zuerst) → Doppelklick hinein
+        let tree = find_widget_by_name(&win, "fileview_tree")
+            .and_then(|w| w.downcast::<gtk::TreeView>().ok())
+            .expect("kein TreeView");
+        tree.emit_row_activated(&gtk::TreePath::from_indices(&[0]), None);
+        assert_eq!(
+            entry.text(),
+            tmp.join("aaa-ordner").to_string_lossy().as_ref(),
+            "Doppelklick auf Ordner sollte hineinnavigieren"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     /// Manueller Screenshot-Helfer (nicht Teil der normalen Test-Suite):
     ///   GDK_BACKEND=x11 cargo test screenshot_mit_ausgewaehlter_datei -- --ignored

@@ -2,6 +2,16 @@ use gtk4 as gtk;
 use gtk::prelude::*;
 use gtk::{Align, Box as GtkBox, Image, Label, ListBox, ListBoxRow, Orientation, ScrolledWindow};
 
+pub const PLACES: &[(&str, &str)] = &[
+    ("Startordner", "user-home"),
+    ("Dokumente", "folder-documents"),
+    ("Downloads", "folder-downloads"),
+    ("Bilder", "folder-pictures"),
+    ("Desktop", "user-desktop"),
+    ("Videos", "folder-videos"),
+    ("Musik", "folder-music"),
+];
+
 pub fn build_sidebar() -> gtk::Box {
     let col = gtk::Box::builder()
         .orientation(Orientation::Vertical)
@@ -24,20 +34,11 @@ pub fn build_sidebar() -> gtk::Box {
     col.append(&label);
 
     let list = ListBox::new();
+    list.set_widget_name("places-list");
     list.set_selection_mode(gtk::SelectionMode::Single);
     list.add_css_class("places-list");
 
-    let places: &[(&str, &str)] = &[
-        ("Startordner", "user-home"),
-        ("Dokumente", "folder-documents"),
-        ("Downloads", "folder-downloads"),
-        ("Bilder", "folder-pictures"),
-        ("Desktop", "user-desktop"),
-        ("Videos", "folder-videos"),
-        ("Musik", "folder-music"),
-    ];
-
-    for (name, icon) in places.iter() {
+    for (name, icon) in PLACES.iter() {
         let row = ListBoxRow::new();
         row.set_selectable(true);
         row.add_css_class("place-row");
@@ -67,6 +68,7 @@ pub fn build_sidebar() -> gtk::Box {
     }
 
     let scrolled = ScrolledWindow::new();
+    scrolled.set_widget_name("sidebar-scroll");
     scrolled.set_child(Some(&list));
     scrolled.set_hscrollbar_policy(gtk::PolicyType::Never);
     scrolled.set_vexpand(true);
