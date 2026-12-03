@@ -14,11 +14,19 @@ KWin), Wassertropfen-Buttons und dunkler Edel-Optik. Geschrieben in Rust.
   Specular-Highlights, runde Tropfen-Buttons
 - **Echtes Frosted Glass**: unter KDE verwischt KWin den Desktop hinter dem
   Fenster (`_KDE_NET_WM_BLUR_BEHIND_REGION` wird beim Start automatisch gesetzt)
+- **Menüleiste**: Datei (Neuer Ordner, Aktualisieren), Ansicht (Versteckte
+  Dateien), Gehe zu, Hilfe – mit Tastenkürzeln (F5, Strg+N, Strg+H,
+  Alt+Pfeile, Alt+Home)
+- **Live-Suche (Flux-Stil)**: einfach eintippen, sobald das Fenster fokussiert
+  ist – die Liste filtert sofort; Strg+F öffnet das Suchfeld, Escape leert es
+- **Terminal (F4)**: öffnet Konsole/Alacritty im aktuellen Ordner
+- **Navigationshistorie**: Zurück/Vorwärts wie im Browser, Pfad-Eingabe mit
+  `~`, relativen Pfaden und `..`
 - **Sidebar** mit Orten (Startordner, Dokumente, Downloads, Bilder, Desktop,
   Videos, Musik)
-- **Pfadleiste & Toolbar** mit Navigations-Buttons (Zurück/Vorwärts/Hoch/Home,
-  Aktualisieren)
-- **Detailansicht** (Name, Typ, Größe) mit Rubberband-Markierung und Suche
+- **Detailansicht** (Name, Typ, Größe) mit Rubberband-Markierung, Ordner zuerst,
+  versteckte Dateien optional
+- **Doppelklick**: Ordner öffnen, Dateien mit der Standard-App öffnen
 
 <p align="center">
   <img src="screenshots/aquarium-selection.png" width="700" alt="aquarium – ausgewählte Datei"/>

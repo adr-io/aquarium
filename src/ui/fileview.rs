@@ -1,8 +1,29 @@
 use gtk4 as gtk;
 use gtk::prelude::*;
-use gtk::{Align, CellRendererText, ListStore, Orientation, ScrolledWindow, TreeView, TreeViewColumn};
+use gtk::{Align, CellRendererText, ListStore, Orientation, ScrolledWindow, TreeModelFilter, TreeView, TreeViewColumn};
 
-pub fn build_fileview() -> gtk::Box {
+
+/// Handle auf alle Teile der Dateiansicht (root + Modelle + Suche)
+pub struct FileView {
+    pub root: gtk::Box,
+    pub store: ListStore,
+    pub filter_model: TreeModelFilter,
+    pub tree: TreeView,
+    pub search_bar: gtk::SearchBar,
+    pub search_entry: gtk::SearchEntry,
+}
+
+impl FileView {
+    /// Suchbegriff setzen (programatisch – search-changed feuert bei
+    /// set_text nicht zuverlässig): aktualisiert Anzeige + Filter.
+    pub fn set_search_query(&self, text: &str) {
+        self.search_entry.set_text(text);
+        self.filter_model.refilter();
+    }
+}
+
+/// Baut die Dateiansicht mit Live-Suchfilter (Flux-Stil: Eintippen filtert).
+pub fn build_fileview_full() -> FileView {
     let col = gtk::Box::builder()
         .orientation(Orientation::Vertical)
         .spacing(0)
@@ -24,8 +45,28 @@ pub fn build_fileview() -> gtk::Box {
     // Wird von populate_store mit dem tatsächlichen Verzeichnisinhalt gefüllt
     // (siehe main.rs::navigate)
 
+    // Suche: Entry zuerst – der Filter liest den Entry-Text direkt
+    // (keine geteilte Query-Rc, keine Sync-Probleme)
+    let search_entry = gtk::SearchEntry::new();
+    let entry_for_filter = search_entry.clone();
+
+    // Live-Filter: TreeView zeigt das gefilterte Modell
+    let filter_model = TreeModelFilter::new(&store, None);
+    filter_model.set_visible_func(move |model, iter| {
+        let needle = entry_for_filter.text().to_lowercase();
+        if needle.is_empty() {
+            return true;
+        }
+        let name = model
+            .get_value(iter, 0)
+            .get::<String>()
+            .unwrap_or_default()
+            .to_lowercase();
+        name.contains(&needle)
+    });
+
     let tree = TreeView::new();
-    tree.set_model(Some(&store));
+    tree.set_model(Some(&filter_model));
     tree.set_widget_name("fileview_tree");
     tree.set_headers_visible(true);
     tree.set_activate_on_single_click(false);
@@ -47,9 +88,39 @@ pub fn build_fileview() -> gtk::Box {
     }
 
     scroll.set_child(Some(&tree));
+
+    // SearchBar um das (oben erzeugte) Entry – Eintippen irgendwo aktiviert
+    // die Leiste (key capture kommt von main.rs), Strg+F öffnet sie
+    let search_bar = gtk::SearchBar::new();
+    search_bar.set_child(Some(&search_entry));
+    search_bar.set_widget_name("searchbar");
+    search_bar.connect_entry(&search_entry);
+    let filter_for_entry = filter_model.clone();
+    search_entry.connect_search_changed(move |_| {
+        filter_for_entry.refilter();
+    });
+    // Beim Schließen (Escape) Filter zurücksetzen
+    let search_entry_close = search_entry.clone();
+    search_bar.connect_notify_local(Some("search-mode-enabled"), move |bar, _| {
+        if !bar.property::<bool>("search-mode-enabled") {
+            search_entry_close.set_text("");
+        }
+    });
+    col.append(&search_bar);
     col.append(&scroll);
 
-    col
+    FileView {
+        root: col,
+        store,
+        filter_model,
+        tree,
+        search_bar,
+        search_entry,
+    }
+}
+
+pub fn build_fileview() -> gtk::Box {
+    build_fileview_full().root
 }
 
 // ============================================================
@@ -164,41 +235,23 @@ mod tests {
 
     #[gtk::test]
     fn fileview_enthaelt_treeview_mit_modell() {
+        let fv = build_fileview_full();
 
-        let view = build_fileview();
-
-        assert_eq!(view.widget_name().as_str(), "fileview");
-
-        let scroll = view
-            .first_child()
-            .and_then(|c| c.downcast::<ScrolledWindow>().ok())
-            .expect("ScrolledWindow fehlt");
-        assert_eq!(scroll.widget_name().as_str(), "fileview_scroll");
-
-        let tree = scroll
-            .child()
-            .and_then(|c| c.downcast::<TreeView>().ok())
-            .expect("TreeView fehlt");
-        assert_eq!(tree.widget_name().as_str(), "fileview_tree");
+        assert_eq!(fv.root.widget_name().as_str(), "fileview");
+        assert_eq!(fv.tree.widget_name().as_str(), "fileview_tree");
+        assert!(fv.tree.model().is_some(), "TreeView braucht ein Datenmodell");
         assert!(
-            tree.model().is_some(),
-            "TreeView braucht ein Datenmodell"
+            fv.tree.model().and_downcast::<TreeModelFilter>().is_some(),
+            "TreeView zeigt das gefilterte Modell"
         );
     }
 
     #[gtk::test]
     fn treeview_hat_drei_spalten() {
 
-        let view = build_fileview();
+        let fv = build_fileview_full();
 
-        let tree = view
-            .first_child()
-            .and_then(|c| c.downcast::<ScrolledWindow>().ok())
-            .and_then(|s| s.child())
-            .and_then(|c| c.downcast::<TreeView>().ok())
-            .expect("TreeView fehlt");
-
-        let columns = tree.columns();
+        let columns = fv.tree.columns();
         assert_eq!(columns.len(), 3);
         let titles: Vec<String> = columns
             .iter()
@@ -209,18 +262,10 @@ mod tests {
 
     #[gtk::test]
     fn baum_modell_ist_initial_leer() {
-        let view = build_fileview();
-
-        let tree = view
-            .first_child()
-            .and_then(|c| c.downcast::<ScrolledWindow>().ok())
-            .and_then(|s| s.child())
-            .and_then(|c| c.downcast::<TreeView>().ok())
-            .expect("TreeView fehlt");
-        let model = tree.model().expect("kein Modell gesetzt");
+        let fv = build_fileview_full();
 
         assert_eq!(
-            model.iter_n_children(None),
+            fv.filter_model.iter_n_children(None),
             0,
             "beim Start sollte kein Demo-Inhalt geladen sein – navigate füllt das Modell"
         );
@@ -261,18 +306,39 @@ mod tests {
         assert_eq!(entries[2].2, "2 KB");
 
         // populate_store füllt das Modell des Fileview-Baums
-        let view = build_fileview();
-        let tree = view
-            .first_child()
-            .and_then(|c| c.downcast::<ScrolledWindow>().ok())
-            .and_then(|s| s.child())
-            .and_then(|c| c.downcast::<TreeView>().ok())
-            .expect("TreeView fehlt");
-        let model = tree.model().and_downcast::<ListStore>().expect("ListStore");
-        assert_eq!(populate_store(&model, Path::new(&tmp), false), 4);
-        assert_eq!(model.iter_n_children(None), 4);
+        let fv = build_fileview_full();
+        let expected_total = populate_store(&fv.store, Path::new(&tmp), false);
+        assert_eq!(expected_total, 4);
+        assert_eq!(fv.store.iter_n_children(None), 4);
+        // Ohne Suchbegriff zeigt der Filter alles
+        assert_eq!(count_visible(&fv.filter_model), 4);
+
+        // Flux-Stil: Eintippen filtert live (set_search_query = programmatisch)
+        fv.set_search_query("png");
+        assert_eq!(count_visible(&fv.filter_model), 1);
+        fv.set_search_query("ORD"); // Groß-/Kleinschreibung egal
+        assert_eq!(count_visible(&fv.filter_model), 1);
+        fv.set_search_query("");
+        assert_eq!(count_visible(&fv.filter_model), 4);
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Zählt sichtbare Zeilen eines Filter-Modells per Iteration
+    /// (iter_n_children zählt auf TreeModelFilter ungefiltert).
+    fn count_visible(filter: &TreeModelFilter) -> usize {
+        let mut count = 0;
+        if let Some(iter) = filter.iter_children(None) {
+            let mut it = iter;
+            loop {
+                count += 1;
+                eprintln!("DBG row: {}", filter.get_value(&it, 0).get::<String>().unwrap_or_default());
+                if !filter.iter_next(&mut it) {
+                    break;
+                }
+            }
+        }
+        count
     }
 
     #[gtk::test]
@@ -294,15 +360,8 @@ mod tests {
 
     #[gtk::test]
     fn treeview_aktiviert_einstellungen_fuer_explorer_verhalten() {
-
-        let view = build_fileview();
-
-        let tree = view
-            .first_child()
-            .and_then(|c| c.downcast::<ScrolledWindow>().ok())
-            .and_then(|s| s.child())
-            .and_then(|c| c.downcast::<TreeView>().ok())
-            .expect("TreeView fehlt");
+        let fv = build_fileview_full();
+        let tree = &fv.tree;
 
         assert!(
             tree.is_headers_visible(),

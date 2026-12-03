@@ -1,7 +1,8 @@
 use gtk4 as gtk;
-use gtk::prelude::*;
+use gtk4::prelude::*;
 use gtk::gio;
 use std::path::PathBuf;
+use std::process::Command;
 use std::rc::Rc;
 
 mod ui;
@@ -165,6 +166,7 @@ fn build_menubar() -> gtk::Widget {
     let datei = gio::Menu::new();
     datei.append(Some("Neuer Ordner"), Some("win.new-folder"));
     datei.append(Some("Aktualisieren"), Some("win.refresh"));
+    datei.append(Some("Suchen (Strg+F)"), Some("win.focus-search"));
     datei.append(Some("Beenden"), Some("win.quit"));
 
     let ansicht = gio::Menu::new();
@@ -175,6 +177,7 @@ fn build_menubar() -> gtk::Widget {
     gehe.append(Some("Übergeordneter Ordner"), Some("win.go-up"));
     gehe.append(Some("Zurück"), Some("win.go-back"));
     gehe.append(Some("Vorwärts"), Some("win.go-forward"));
+    gehe.append(Some("Terminal hier öffnen (F4)"), Some("win.terminal"));
 
     let hilfe = gio::Menu::new();
     hilfe.append(Some("Über aquarium"), Some("win.about"));
@@ -228,7 +231,8 @@ fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
 
     let path_bar = ui::pathbar::build_pathbar();
     let tool_bar = ui::toolbar::build_toolbar();
-    let file_view = ui::fileview::build_fileview();
+    let file_view_full = ui::fileview::build_fileview_full();
+    let file_view = file_view_full.root.clone();
 
     main_col.append(&path_bar);
     main_col.append(&tool_bar);
@@ -245,7 +249,7 @@ fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
     window.set_decorated(false);
     window.present();
 
-    wire_actions(app, &window);
+    wire_actions(app, &window, &file_view_full);
 
     // Kurz nach dem Mapping: KWin-Frosted-Glass hinter dem Fenster aktivieren
     let win_for_blur = window.clone();
@@ -261,17 +265,25 @@ fn build_ui(app: &gtk::Application) -> gtk::ApplicationWindow {
 
 /// Verdrahtet alle Steuerelemente: Fenster-Buttons, Navigation, Sidebar,
 /// Pfad-Eingabe und Datei-Doppelklick.
-fn wire_actions(app: &gtk::Application, window: &gtk::ApplicationWindow) {
+fn wire_actions(
+    app: &gtk::Application,
+    window: &gtk::ApplicationWindow,
+    file_view_full: &fileview::FileView,
+) {
     use fileview::populate_store;
 
     // --- Handles über den Widget-Baum suchen -----------------------------
     let path_entry = find_widget_by_name(window, "pathbar")
         .and_then(|w| w.downcast::<gtk::Entry>().ok())
         .expect("Pfad-Eingabe fehlt");
-    let store = find_widget_by_name(window, "fileview_tree")
+    let filter_model = find_widget_by_name(window, "fileview_tree")
         .and_then(|w| w.downcast::<gtk::TreeView>().ok())
         .and_then(|t| t.model())
-        .and_downcast::<gtk::ListStore>()
+        .and_downcast::<gtk::TreeModelFilter>()
+        .expect("Filter-Modell fehlt");
+    let store = filter_model
+        .model()
+        .downcast::<gtk::ListStore>()
         .expect("ListStore fehlt");
     let places_list = find_widget_by_name(window, "places-list")
         .and_then(|w| w.downcast::<gtk::ListBox>().ok())
@@ -530,6 +542,48 @@ fn wire_actions(app: &gtk::Application, window: &gtk::ApplicationWindow) {
     });
     actions.add_action(&a_about);
 
+    // --- Suche (Flux-Stil): Eintippen filtert, Strg+F fokussiert ------------
+    let search_bar = file_view_full.search_bar.clone();
+    search_bar.set_key_capture_widget(Some(window));
+
+    let a_search = gio::SimpleAction::new("focus-search", None);
+    let bar_search = search_bar.clone();
+    a_search.connect_activate(move |_, _| {
+        bar_search.set_search_mode(true);
+        if let Some(entry) = bar_search.child() {
+            let _ = entry.grab_focus();
+        }
+    });
+    actions.add_action(&a_search);
+
+    // --- Terminal hier öffnen (F4) -----------------------------------------
+    let a_terminal = gio::SimpleAction::new("terminal", None);
+    let nav_term = nav.clone();
+    a_terminal.connect_activate(move |_, _| {
+        let dir = nav_term.borrow().current().clone();
+        if Command::new("konsole")
+            .arg("--workdir")
+            .arg(&dir)
+            .spawn()
+            .is_ok()
+        {
+            return;
+        }
+        if Command::new("alacritty")
+            .arg("--working-directory")
+            .arg(&dir)
+            .spawn()
+            .is_ok()
+        {
+            return;
+        }
+        if Command::new("x-terminal-emulator").current_dir(&dir).spawn().is_ok() {
+            return;
+        }
+        let _ = Command::new("xterm").current_dir(&dir).spawn();
+    });
+    actions.add_action(&a_terminal);
+
     window.insert_action_group("win", Some(&actions));
 
     // Tastenkürzel (Strata-inspiriert)
@@ -540,6 +594,8 @@ fn wire_actions(app: &gtk::Application, window: &gtk::ApplicationWindow) {
     app.set_accels_for_action("win.go-home", &["<Alt>Home"]);
     app.set_accels_for_action("win.toggle-hidden", &["<Control>h"]);
     app.set_accels_for_action("win.new-folder", &["<Control>N"]);
+    app.set_accels_for_action("win.focus-search", &["<Control>f"]);
+    app.set_accels_for_action("win.terminal", &["F4"]);
 }
 
 /// Bittet KWin (X11/XWayland), hinter das Fenster zu verwischen
@@ -696,8 +752,8 @@ mod tests {
         let store = find_widget_by_name(&win, "fileview_tree")
             .and_then(|w| w.downcast::<gtk::TreeView>().ok())
             .and_then(|t| t.model())
-            .and_downcast::<gtk::ListStore>()
-            .expect("kein ListStore");
+            .and_downcast::<gtk::TreeModelFilter>()
+            .expect("kein Filter-Modell");
         let button = |name: &str| {
             find_button(&win, name).unwrap_or_else(|| panic!("Button {name} fehlt"))
         };
@@ -795,8 +851,8 @@ mod tests {
         let store = find_widget_by_name(&win, "fileview_tree")
             .and_then(|w| w.downcast::<gtk::TreeView>().ok())
             .and_then(|t| t.model())
-            .and_downcast::<gtk::ListStore>()
-            .expect("kein ListStore");
+            .and_downcast::<gtk::TreeModelFilter>()
+            .expect("kein Filter-Modell");
 
         // Temp-Verzeichnis: eine sichtbare, eine versteckte Datei
         let tmp = std::env::temp_dir().join(format!("aquarium-menu-{}", std::process::id()));
