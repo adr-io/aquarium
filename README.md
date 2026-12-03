@@ -66,16 +66,18 @@ Details: [packaging/UPDATES.md](packaging/UPDATES.md).
   (`_KDE_NET_WM_BLUR_BEHIND_REGION`).
 - Das Design lebt im CSS in [`src/ui/styles.rs`](src/ui/styles.rs).
 
-### Noch mehr „Wassertropfen": echte Refraktion mit ForceBlur
+### Noch mehr „Wassertropfen": echte Refraktion mit Better Blur
 
-Für die volle Liquid-Glass-Refraktion (Linsen-Brechung, Chromatik) gibt es das
-Community-Plugin
+Für die volle Liquid-Glass-Refraktion (Linsen-Brechung) gibt es das
+KWin-Plugin
 [kwin-effects-forceblur](https://github.com/taj-ny/kwin-effects-forceblur)
-(„Light Glass"-Modus). Es braucht Root-Rechte zum Installieren:
+(„Better Blur" – ersetzt den Standard-Blur und kann gezielt nur `aquarium`
+bluren). Auf Arch wird es aus dem Quellcode gebaut:
 
 ```bash
-./packaging/install-forceblur.sh   # baut + installiert + erklärt die Einrichtung
+./packaging/install-forceblur.sh   # pacman-Abhängigkeiten + Build + Anleitung
 ```
 
-aquarium funktioniert auch ohne – dann kommt der klassische KWin-Blur zum
-Einsatz (siehe Screenshots oben).
+Danach in den Desktop-Effekten „Blur" aus- und „Better Blur" einschalten.
+aquarium funktioniert auch ohne – dann kommt der KWin-Standard-Blur zum
+Einsatz (siehe Screenshots oben). Nach `pacman -Syu` ggf. neu bauen.
