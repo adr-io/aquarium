@@ -1,0 +1,57 @@
+name: AppImage
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["src/**", "Cargo.toml", "Cargo.lock", "packaging/**", ".github/workflows/appimage.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Abhängigkeiten installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config curl file \
+            libgtk-4-dev \
+            librsvg2-dev \
+            appstream
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Tests ausführen (GTK braucht in CI einen virtuellen Display)
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb
+          xvfb-run -a cargo test -- --test-threads=1
+
+      - name: AppImage bauen
+        run: chmod +x packaging/build-appimage.sh && ./packaging/build-appimage.sh
+
+      - name: AppImage entpacken-Modus prüfen
+        run: |
+          APPIMAGE=$(find . -maxdepth 1 -name "aquarium-*.AppImage" | head -1)
+          echo "Gefunden: $APPIMAGE"
+          ./"$APPIMAGE" --appimage-extract > /dev/null
+          test -x squashfs-root/usr/bin/aquarium
+
+      - name: Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: aquarium-AppImage
+          path: aquarium-*.AppImage
+
+      - name: An Release anhängen (nur bei Tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          APPIMAGE=$(find . -maxdepth 1 -name "aquarium-*.AppImage" | head -1)
+          gh release upload "${GITHUB_REF_NAME}" "$APPIMAGE" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
